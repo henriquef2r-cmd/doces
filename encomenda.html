@@ -2740,20 +2740,12 @@ function sugestaoDoces() {
   var o = opcoesDesconto(), meta = o && o.doces && !o.doces.fk ? o.doces : null;
   return { pessoas: pessoas, q: q, doces: doces, meta: meta };
 }
-function cardSugestaoDoces() {
+function cardSugestaoDoces() {   // só a sugestão de quantidade; os sabores o cliente escolhe na lista logo abaixo
   var sg = sugestaoDoces();
   if (!sg) return '';
-  var opcoes = [sg.q];
-  if (sg.meta && sg.meta.fd > sg.q && sg.meta.fd <= sg.q * 2) opcoes.push(sg.meta.fd);
-  var h = '<div class="card sugestao"><b>💡 Docinhos para a festa</b><div class="muted" style="margin-top:4px;">' + (PESSOAS > 0 ? 'Para a festa de' : 'Seu bolo serve cerca de') + ' <b>' + sg.pessoas + ' pessoas</b>. Calculando 3 docinhos por pessoa, ficam <b>' + sg.q + ' docinhos</b>' +
-    (sg.meta ? '. Com <b>' + sg.meta.fd + '</b>, o pedido inteiro ganha <b>' + num(sg.meta.r.pct) + '% de desconto</b>' : '') + '.</div>';
-  opcoes.forEach(function (q) {
-    h += '<div class="muted" style="margin-top:10px;font-weight:700;color:var(--texto);">' + q + ' docinhos · toque no sabor</div><div class="chips">' +
-      sg.doces.map(function (d) { var qq = Math.min(Math.max(q, d.min), d.max); return '<button class="chip" onclick="sugerirDoce(\'' + d.id + '\',' + qq + ')">' + esc(d.nome) + '<small>' + brl(qq * d.preco) + '</small></button>'; }).join('') + '</div>';
-  });
-  return h + '<div class="muted" style="margin-top:8px;">Quer misturar sabores? Use os botões + da lista abaixo.</div></div>';
+  return '<div class="card sugestao"><b>💡 Docinhos para a festa</b><div class="muted" style="margin-top:4px;">' + (PESSOAS > 0 ? 'Para a festa de' : 'Seu bolo serve cerca de') + ' <b>' + sg.pessoas + ' pessoas</b>. Calculando 3 docinhos por pessoa, ficam <b>' + sg.q + ' docinhos</b>' +
+    (sg.meta ? '. Com <b>' + sg.meta.fd + '</b>, o pedido inteiro ganha <b>' + num(sg.meta.r.pct) + '% de desconto</b>' : '') + '.</div></div>';
 }
-function sugerirDoce(id, q) { carrinho[id] = q; reRender(); }
 function pgTopo() {
   var itens = porTipo('Adicional'), og = ordenarGrupos(itens, C.ordemCategorias);
   var titulo = itens.every(function (x) { return /topo/i.test(x.nome); }) ? 'Topo de bolo' : og.ordem.length === 1 && og.ordem[0] !== 'Adicionais' ? og.ordem[0] : 'Topo de bolo e adicionais';
