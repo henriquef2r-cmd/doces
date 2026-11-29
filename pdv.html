@@ -675,6 +675,12 @@
 <div class="fundo-modal" id="modalRapido"><div class="modal">
   <h3>➕ Produto novo</h3>
   <p class="ajuda" style="margin-bottom:8px;">Esse código ainda não está cadastrado. Preencha o nome e o preço: ele já entra na venda.</p>
+  <div style="background:var(--rosa-claro,#fae9e5);border-radius:10px;padding:8px 10px;margin-bottom:10px;">
+    <b>Esse produto já está cadastrado?</b>
+    <div class="ajuda">Procure pelo nome e toque nele: o código lido passa a ser dele e o item entra na venda.</div>
+    <input id="crBusca" autocomplete="off" placeholder="Digite o nome (ex.: fini, fritop)" oninput="crBuscar()" style="margin-top:6px;">
+    <div id="crLista" style="margin-top:6px;max-height:170px;overflow:auto;"></div>
+  </div>
   <label>Código de barras</label><input id="crCodigo" autocomplete="off">
   <label>Nome do produto</label><input id="crNome" autocomplete="off">
   <div class="grid2"><div class="campo"><label>Preço de venda (R$)</label><input id="crPreco" type="number" step="0.01" inputmode="decimal"></div>
@@ -682,7 +688,7 @@
   <div class="campo"><label>Quantas tem na loja</label><input id="crEstoque" type="number" step="1" inputmode="numeric"></div>
   <div class="campo"><label>Categoria (opcional)</label><input id="crCategoria" list="crCats"><datalist id="crCats"></datalist></div></div>
   <div id="crMsg" class="msg"></div>
-  <div class="botoes"><button class="acao secundario" onclick="fecharModal('modalRapido')">Cancelar</button><button class="acao verde" onclick="salvarCadastroRapido()">Salvar e vender</button></div>
+  <div class="botoes"><button class="acao secundario" onclick="cancelarRapido()">Cancelar</button><button class="acao verde" onclick="salvarCadastroRapido()">Salvar e vender</button></div>
 </div></div>
 
 <div class="fundo-modal" id="modalDividir"><div class="modal">
@@ -822,6 +828,22 @@
     <button class="acao secundario" onclick="fecharModal('modalFechamento')">Voltar</button>
     <button class="acao" onclick="fecharCaixa()">Fechar caixa</button>
   </div>
+</div></div>
+
+<div class="fundo-modal" id="modalVenda"><div class="modal">
+  <h3>🧾 Venda</h3>
+  <div id="vdCorpo" style="font-size:15px;line-height:1.5;"></div>
+  <div class="ajuda" style="margin:10px 0 4px;">O que você quer fazer com esta venda?</div>
+  <div id="vdAcoes" style="display:grid;gap:8px;"></div>
+  <div class="botoes"><button class="acao secundario" onclick="fecharModal('modalVenda')">Fechar</button></div>
+</div></div>
+
+<div class="fundo-modal" id="modalPagVenda"><div class="modal">
+  <h3>💳 Alterar forma de pagamento</h3>
+  <div id="pvInfo" class="ajuda" style="margin-bottom:8px;"></div>
+  <label>Pagou de que jeito?</label><select id="pvForma"></select>
+  <div id="pvAviso" class="msg" style="display:none;"></div>
+  <div class="botoes"><button class="acao secundario" onclick="fecharModal('modalPagVenda')">Cancelar</button><button class="acao verde" onclick="confirmarPagamentoVenda()">Salvar</button></div>
 </div></div>
 
 <div class="fundo-modal" id="modalEstorno"><div class="modal">
@@ -3999,7 +4021,7 @@ function renderRelatorio() {
   $('tabelaVendas').innerHTML = noPeriodo.slice(0, 300).map(v => `
     <tr class="${v.status === 'ESTORNADA' ? 'estornada' : ''}"><td>${new Date(v.data).toLocaleString('pt-BR')}</td>
     <td>${v.itens.reduce((s, i) => s + i.qtd, 0)} item(ns)</td><td>${esc(v.pagamento)}${v.cliente ? '<br><span class="ajuda">' + esc(v.cliente.nome) + '</span>' : ''}</td><td>${brl(v.total)}</td>
-    <td>${v.status === 'ESTORNADA' ? '<span class="badge estornada" title="' + esc(v.motivoEstorno || '') + '">Estornada</span>' : `<button class="acao secundario" style="padding:4px 8px;" title="${v.cliente ? 'Trocar o cliente' : 'Informar quem comprou'}" onclick="vincularCliente('${v.id}')">👤</button> <button class="acao secundario" style="padding:4px 8px;" title="Recibo em PDF" onclick="reciboPdf('${v.id}')">🧾</button> <button class="perigo" onclick="pedirEstorno('${v.id}')">Estornar</button>`}</td></tr>`).join('');
+    <td>${v.status === 'ESTORNADA' ? '<span class="badge estornada" title="' + esc(v.motivoEstorno || '') + '">Estornada</span> <button class="acao secundario" style="padding:6px 10px;" onclick="abrirVenda(\''+v.id+'\')">Ver</button>' : `<button class="acao" style="padding:6px 12px;" onclick="abrirVenda('${v.id}')">Opções ▸</button>`}</td></tr>`).join('');
   $('vendasVazio').style.display = noPeriodo.length ? 'none' : 'block';
 
   renderPainelDia(); renderSugestoes(); renderFiado(); renderCalendario();
@@ -4034,6 +4056,46 @@ function confirmarEstorno() {
   salvarDB();
   fecharModal('modalEstorno');
   renderRelatorio(); atualizarCabecalho(); sincronizar(false);
+}
+
+// ── tela da venda: detalhes e ações com nome (alterar pagamento, cliente, recibo, estorno) ──
+function abrirVenda(id) {
+  const v = db.vendas.find(x => x.id === id); if (!v) return;
+  const itens = v.itens.map(i => `${fmtQtd(i)} × ${esc(i.nome)} <span style="float:right">${brl(i.subtotal != null ? i.subtotal : i.preco * i.qtd)}</span>`).join('<br>');
+  $('vdCorpo').innerHTML = `<div class="ajuda">${new Date(v.data).toLocaleString('pt-BR')}${v.operador ? ' · ' + esc(v.operador) : ''}${v.status !== 'OK' ? ' · <b>ESTORNADA</b>' : ''}</div>
+    <div style="margin:6px 0;padding:8px;background:var(--fundo,#fdf6f3);border-radius:8px;">${itens}</div>
+    <div><b>Total: ${brl(v.total)}</b>${v.desconto ? ' <span class="ajuda">(desconto ' + brl(v.desconto) + ')</span>' : ''}</div>
+    <div>Pagamento: <b>${esc(partesDe(v).length > 1 ? partesDe(v).map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento)}</b>${v.pagamentoAnterior ? ' <span class="ajuda">(era ' + esc(v.pagamentoAnterior) + ')</span>' : ''}</div>
+    <div>Cliente: <b>${v.cliente ? esc(v.cliente.nome) : 'não informado'}</b></div>`;
+  const b = (ic, txt, fn, cls) => `<button class="acao ${cls || 'secundario'}" style="text-align:left;padding:12px 14px;font-size:16px;" onclick="fecharModal('modalVenda');${fn}('${v.id}')">${ic} ${txt}</button>`;
+  $('vdAcoes').innerHTML = (v.status === 'OK' ? b('💳', 'Alterar a forma de pagamento', 'alterarPagamentoVenda') + b('👤', v.cliente ? 'Trocar o cliente' : 'Informar quem comprou', 'vincularCliente') : '') + b('🧾', 'Recibo em PDF', 'reciboPdf') + (v.status === 'OK' ? b('↩️', 'Estornar (devolver a venda)', 'pedirEstorno', 'perigo') : '');
+  abrirModal('modalVenda');
+}
+let pagVendaId = null;
+async function alterarPagamentoVenda(id) {
+  const v = db.vendas.find(x => x.id === id); if (!v) return;
+  if (v.status !== 'OK') { alert('Venda estornada: não dá para mudar o pagamento.'); return; }
+  if (partesDe(v).some(x => x.forma === 'Fiado') || v.premio) { alert('Venda no fiado (ou com prêmio de fidelidade) não pode mudar de pagamento por aqui: a dívida está na conta do cliente. Estorne e refaça a venda.'); return; }
+  if (!(await exigirPin('alterar o pagamento de ' + brl(v.total)))) return;
+  pagVendaId = id;
+  const cx = db.caixas.find(c => c.id === v.caixaId), atual = partesDe(v).length > 1 ? null : v.pagamento;
+  $('pvInfo').textContent = `Venda de ${brl(v.total)} · hoje: ${partesDe(v).length > 1 ? partesDe(v).map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento}`;
+  $('pvForma').innerHTML = FORMAS.filter(f => f !== 'Fiado' && f !== atual).map(f => `<option>${f}</option>`).join('');
+  const av = $('pvAviso'); av.style.display = cx && cx.fechamento ? 'block' : 'none'; av.className = 'msg erro'; av.textContent = cx && cx.fechamento ? 'Atenção: o caixa desta venda já foi fechado. O valor contado antes não muda: confira a diferença.' : '';
+  abrirModal('modalPagVenda');
+}
+function confirmarPagamentoVenda() {
+  const v = db.vendas.find(x => x.id === pagVendaId); if (!v || v.status !== 'OK') return;
+  const forma = $('pvForma').value; if (!forma) return;
+  const antes = partesDe(v).length > 1 ? partesDe(v).map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento;
+  v.pagamentoAnterior = v.pagamentoAnterior || antes; v.pagamentoAlteradoEm = new Date().toISOString();
+  v.pagamento = forma; delete v.pagamentos; delete v.troco; delete v.recebido;
+  const taxa = r2(v.total * taxaDe(forma) / 100); if (taxa) v.taxa = taxa; else delete v.taxa;
+  v.lucro = r2(v.total - v.custoTotal - taxa);
+  enfileirar('vendaPagamento', { id: v.id, pagamento: forma, pagamentos: [], taxa, lucro: v.lucro });
+  const cx = db.caixas.find(c => c.id === v.caixaId); if (cx) enfileirar('caixa', dadosCaixa(cx));
+  salvarDB(); fecharModal('modalPagVenda'); renderRelatorio(); atualizarCabecalho(); sincronizar(false);
+  mostrarToast(`✓ Pagamento agora é ${esc(forma)} (era ${esc(antes)})`);
 }
 
 // ============================================================
@@ -4661,6 +4723,7 @@ async function abrirCamera(cb, opc) {
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { alert('Este navegador não liberou a câmera. Abra o PDV pelo endereço https do site, no Chrome (Android) ou Safari (iPhone).'); return; }
   fecharCamera(true);
   cam.cb = cb; cam.cont = !!opc.continuo; cam.ultimo = ''; cam.tempo = 0;
+  $('camCarrinho').style.display = cam.cont ? 'block' : 'none'; if (cam.cont) renderCamCarrinho();
   $('camTitulo').textContent = opc.titulo || '📷 Ler código de barras';
   $('camStatus').textContent = 'Abrindo a câmera...'; $('camUltimo').textContent = '';
   abrirModal('modalCamera');
@@ -4698,11 +4761,17 @@ async function abrirCamera(cb, opc) {
 function camLido(codigo) {
   codigo = String(codigo || '').trim(); if (!codigo) return;
   const agora = Date.now();
-  if (codigo === cam.ultimo && agora - cam.tempo < 2200) return;   // o mesmo produto na frente da câmera não entra duas vezes
+  if (codigo === cam.ultimo && agora - cam.tempo < 1300) { cam.tempo = agora; return; }   // o mesmo código segue na frente da câmera: não entra de novo (só depois de sumir ~1,3 s ou de aparecer outro)
   cam.ultimo = codigo; cam.tempo = agora; somBip();
   let msg = ''; try { msg = cam.cb ? cam.cb(codigo) : ''; } catch (e) { msg = 'Erro: ' + e.message; }
   $('camUltimo').textContent = msg || codigo;
+  if (cam.cont) renderCamCarrinho();
   if (!cam.cont) fecharCamera();
+}
+function renderCamCarrinho() {   // o carrinho aparece junto da câmera, para ver cada item que entrou e desfazer um engano
+  const el = $('camCarrinho'); if (!el) return;
+  const n = carrinho.reduce((s, i) => s + i.qtd, 0);
+  el.innerHTML = n ? `<div style="max-height:150px;overflow:auto;">${carrinho.slice().reverse().map(i => `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--borda,#ebd6cf);"><span style="flex:1;font-size:14px;">${esc(i.nome)}</span><button type="button" class="acao secundario" style="padding:2px 10px;" onclick="alterarQtd('${i.id}',-1);renderCamCarrinho()">−</button><b style="min-width:30px;text-align:center;">${fmtQtd(i)}</b><button type="button" class="acao secundario" style="padding:2px 10px;" onclick="alterarQtd('${i.id}',1);renderCamCarrinho()">+</button></div>`).join('')}</div><div style="font-weight:800;margin-top:6px;">${n} item(ns) · ${brl(totalCarrinho())}</div>` : '<div class="ajuda">Carrinho vazio: aponte para o primeiro produto.</div>';
 }
 function fecharCamera(silencioso) {
   cam.ativo = false; clearInterval(cam.timer); cam.timer = null; cam.det = null;
@@ -4712,11 +4781,15 @@ function fecharCamera(silencioso) {
   if (!silencioso) fecharModal('modalCamera');
 }
 async function alternarLanterna() { if (!cam.track) return; cam.torch = !cam.torch; try { await cam.track.applyConstraints({ advanced: [{ torch: cam.torch }] }); } catch (e) {} }
+let camVoltar = false;
+function voltarCamera() { if (camVoltar) { camVoltar = false; setTimeout(abrirCameraVenda, 250); } }   // câmera aberta pela venda: volta sozinha depois de cadastrar/ligar o código
+function cancelarRapido() { fecharModal('modalRapido'); voltarCamera(); }
 function abrirCameraVenda() {
+  camVoltar = false;
   if (!caixaAberto()) { alert('Abra o caixa primeiro.'); renderEstadoCaixa(); return; }
   abrirCamera(codigo => {
     const a = acharPorCodigo(codigo);
-    if (!a) { setTimeout(() => { fecharCamera(true); abrirCadastroRapido(codigo); }, 50); return `Código ${codigo} não cadastrado: cadastre agora.`; }
+    if (!a) { setTimeout(() => { fecharCamera(); camVoltar = true; abrirCadastroRapido(codigo); }, 50); return `Código ${codigo} não cadastrado: cadastre agora.`; }
     const antes = carrinho.reduce((s, i) => s + i.qtd, 0);
     adicionarAoCarrinho(a.p, a.mult);
     const depois = carrinho.reduce((s, i) => s + i.qtd, 0);
@@ -4843,8 +4916,28 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sinc
 function abrirCadastroRapido(codigo) {
   $('crCodigo').value = codigo || ''; $('crNome').value = ''; $('crPreco').value = ''; $('crCusto').value = ''; $('crEstoque').value = '1'; $('crCategoria').value = '';
   $('crCats').innerHTML = [...new Set(db.produtos.map(p => p.categoria).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
-  $('crMsg').className = 'msg';
+  $('crMsg').className = 'msg'; $('crBusca').value = ''; crBuscar();
   abrirModal('modalRapido'); setTimeout(() => $('crNome').focus(), 80);
+}
+const semAcentoBusca = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function crBuscar() {
+  const q = semAcentoBusca($('crBusca').value).trim(), cod = $('crCodigo').value.trim();
+  let lista = produtosAtivos().filter(p => p.codigo !== cod);
+  if (q) lista = lista.filter(p => q.split(/\s+/).every(w => semAcentoBusca(p.nome).includes(w)));
+  else lista = lista.filter(ehCodigoProvisorio);   // sem digitar nada: primeiro os que ainda não têm código de barras
+  lista.sort((a, b) => (ehCodigoProvisorio(b) ? 1 : 0) - (ehCodigoProvisorio(a) ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  $('crLista').innerHTML = lista.slice(0, 8).map(p => `<button type="button" class="acao secundario" style="display:block;width:100%;text-align:left;margin-bottom:4px;padding:8px 10px;" onclick="ligarCodigoAoProduto('${p.id}')">${esc(p.nome)} <span class="ajuda">· ${brl(p.preco)}${ehCodigoProvisorio(p) ? ' · sem código de barras' : ''}</span></button>`).join('') || (q ? '<div class="ajuda">Nenhum produto com esse nome: preencha abaixo para cadastrar um novo.</div>' : '');
+}
+function ligarCodigoAoProduto(id) {
+  const p = db.produtos.find(x => x.id === id), codigo = $('crCodigo').value.trim(); if (!p || !codigo) return;
+  if (acharPorCodigo(codigo)) { mostrarMsg('crMsg', 'Esse código já é de outro produto.', false); return; }
+  if (!ehCodigoProvisorio(p) && !confirm(`"${p.nome}" já tem o código ${p.codigo}. Trocar para ${codigo}?`)) return;
+  p.codigo = codigo; delete p.semCodigo; p.atualizado = new Date().toISOString(); enfileirar('produto', p); salvarDB();
+  fecharModal('modalRapido');
+  if (caixaAberto()) adicionarAoCarrinho(p);
+  mostrarToast(`✓ Código ligado a ${esc(p.nome)}`);
+  voltarCamera();
+  sincronizar(false);
 }
 function salvarCadastroRapido() {
   const codigo = $('crCodigo').value.trim() || codigoProvisorio(), nome = $('crNome').value.trim(), preco = parseFloat($('crPreco').value), custo = parseFloat($('crCusto').value) || 0;
@@ -4857,7 +4950,7 @@ function salvarCadastroRapido() {
   fecharModal('modalRapido');
   if (caixaAberto()) adicionarAoCarrinho(p);
   mostrarToast(`✓ ${esc(nome)} cadastrado${custo ? '' : '. Depois informe o custo em Produtos'}`);
-  sincronizar(false);
+  voltarCamera(); sincronizar(false);
 }
 
 // ── pagamento dividido ──
@@ -5737,6 +5830,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
   <div class="cam-box"><video id="camVideo" playsinline muted autoplay></video><div class="cam-mira"></div></div>
   <div class="ajuda" id="camStatus" style="margin-top:8px;">Aponte a câmera para o código de barras.</div>
   <div id="camUltimo" class="cam-ultimo"></div>
+  <div id="camCarrinho" style="display:none;margin-bottom:8px;"></div>
   <div class="botoes">
     <button type="button" class="acao secundario" id="btnLanterna" style="display:none;" onclick="alternarLanterna()">🔦 Lanterna</button>
     <button type="button" class="acao verde" onclick="fecharCamera()">Pronto</button>
