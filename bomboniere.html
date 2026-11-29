@@ -130,10 +130,13 @@ function totalItem(i, q) {
   var t = i.preco * q; if (i.leve && q >= i.leve.qtd) t = Math.floor(q / i.leve.qtd) * i.leve.preco + (q % i.leve.qtd) * i.preco;
   return Math.round(t * 100) / 100;
 }
+// "leve N por R$ X" vale misturando sabores: itens com o mesmo preço e a mesma promoção contam juntos
+function chaveMix(i) { return i.leve && !i.kg && !i.de ? i.preco + '|' + i.leve.qtd + '|' + i.leve.preco : ''; }
+function irmaos(i) { var k = chaveMix(i); return k ? D.itens.filter(function (x) { return x.id !== i.id && chaveMix(x) === k; }).length : 0; }
 function cardItem(i) {
   var q = qtdDe(i), tags = '';
   if (i.de) tags += '<span class="tag">promoção</span>';
-  if (i.leve) tags += '<span class="tag verde">Leve ' + i.leve.qtd + ' por ' + brl(i.leve.preco) + '</span>';
+  if (i.leve) tags += '<span class="tag verde">Leve ' + i.leve.qtd + ' por ' + brl(i.leve.preco) + (irmaos(i) ? ' · misture os sabores' : '') + '</span>';
   if (i.pouco) tags += '<span class="tag aviso">últimas unidades</span>';
   return '<div class="item"><div class="bolha">' + iconeDe(i.nome, i.categoria) + '</div><div class="info"><div class="nome">' + esc(i.nome) + '</div><div class="preco">' + (i.de ? '<s>' + brl(i.de) + '</s>' : '') + brl(i.preco) + (i.kg ? ' <span class="sub">/ kg</span>' : '') + '</div>' + tags + '</div>' +
     '<div class="qtd">' + (q ? '<button onclick="mudar(\'' + i.id + '\',-1)" aria-label="menos">−</button><b>' + fmtQ(i, q) + '</b>' : '') + '<button class="mais" onclick="mudar(\'' + i.id + '\',1)" aria-label="mais">+</button></div></div>';
@@ -161,11 +164,24 @@ function mudar(id, d) {
   if (q <= 0) delete lista[id]; else lista[id] = q;
   desenhar();
 }
+function mixDaLista() {   // por item: valor já com a mistura de sabores, quando fica mais barato
+  var grupos = {}, out = {};
+  Object.keys(lista).forEach(function (id) { var i = acharItem(id); if (i && chaveMix(i)) (grupos[chaveMix(i)] = grupos[chaveMix(i)] || []).push({ i: i, q: lista[id] }); });
+  Object.keys(grupos).forEach(function (k) {
+    var g = grupos[k]; if (g.length < 2) return;
+    var n = g[0].i.leve.qtd, pl = g[0].i.leve.preco, pu = g[0].i.preco, tot = g.reduce(function (s, x) { return s + x.q; }, 0); if (tot < n) return;
+    var sep = g.reduce(function (s, x) { return s + totalItem(x.i, x.q); }, 0), junto = Math.round((Math.floor(tot / n) * pl + (tot % n) * pu) * 100) / 100;
+    if (!(junto < sep - 0.001)) return;
+    var acum = 0; g.forEach(function (x, idx) { var parte = idx === g.length - 1 ? Math.round((junto - acum) * 100) / 100 : Math.round(junto * x.q / tot * 100) / 100; acum = Math.round((acum + parte) * 100) / 100; out[x.i.id] = { total: parte, nota: 'leve ' + n + ' por ' + brl(pl) + ' (misturando sabores)' }; });
+  });
+  return out;
+}
 function linhasLista() {
-  var L = [];
+  var L = [], mix = mixDaLista();
   Object.keys(lista).forEach(function (id) {
     var q = lista[id], i = acharItem(id);
-    if (i) L.push({ nome: i.nome, qtd: fmtQ(i, q), total: totalItem(i, q), nota: (i.leve && q >= i.leve.qtd && !i.kg) ? 'leve ' + i.leve.qtd + ' por ' + brl(i.leve.preco) : '' });
+    if (i && mix[id]) L.push({ nome: i.nome, qtd: fmtQ(i, q), total: mix[id].total, nota: mix[id].nota });
+    else if (i) L.push({ nome: i.nome, qtd: fmtQ(i, q), total: totalItem(i, q), nota: (i.leve && q >= i.leve.qtd && !i.kg) ? 'leve ' + i.leve.qtd + ' por ' + brl(i.leve.preco) : '' });
     else { var c = D.combos.filter(function (x) { return 'C' + x.id === id; })[0]; if (c) L.push({ nome: 'Combo ' + c.nome, qtd: String(q), total: Math.round(c.preco * q * 100) / 100, nota: c.itens.map(function (x) { return (x.qtd > 1 ? x.qtd + '× ' : '') + x.nome; }).join(' + ') }); }
   });
   return L;

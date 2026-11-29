@@ -545,6 +545,7 @@
         <div class="campo"><label>Taxa Pix (%)</label><input id="txPix" type="number" step="0.01" inputmode="decimal" placeholder="0"></div>
         <div class="campo"><label>Meta de venda por dia (R$)</label><input id="rgMeta" type="number" step="1" inputmode="decimal" placeholder="opcional"></div>
       </div>
+      <div class="campo" style="display:flex;gap:8px;align-items:center;"><input id="rgMisturar" type="checkbox" style="width:auto;"><label for="rgMisturar" style="margin:0;font-size:12.5px;cursor:pointer;">Produtos com o <b>mesmo preço e a mesma promoção</b> ("leve 3 por R$ 5") contam juntos: o cliente mistura os sabores e ganha o desconto (vale para todos os aparelhos)</label></div>
       <div class="campo" style="display:flex;gap:8px;align-items:center;"><input id="rgSemEstoque" type="checkbox" style="width:auto;"><label for="rgSemEstoque" style="margin:0;font-size:12.5px;cursor:pointer;">Deixar vender mesmo com estoque zerado no sistema (útil no começo, antes de contar tudo)</label></div>
       <div class="campo" style="display:flex;gap:8px;align-items:center;"><input id="rgTelaTroco" type="checkbox" style="width:auto;" onchange="db.config.telaTroco=this.checked;salvarDB();"><label for="rgTelaTroco" style="margin:0;font-size:12.5px;cursor:pointer;">Mostrar o <b>troco em tela grande</b> depois de concluir uma venda em dinheiro (vale só para este aparelho)</label></div>
       <button class="acao" onclick="salvarRegras()">Salvar</button> <button class="acao secundario" onclick="atualizarProdutosAgora('msgRegras')">🔄 Atualizar produtos da planilha</button>
@@ -3537,16 +3538,34 @@ function calcCarrinho() {
     let acum = 0;
     c.itens.forEach((it, k) => { const parte = k === c.itens.length - 1 ? r2(c.preco * n - acum) : r2(c.preco * n * un(it) / normal); acum = r2(acum + parte); share[it.id] = r2((share[it.id] || 0) + parte); rest[it.id] -= it.qtd * n; nomes[it.id] = c.nome; });
   });
-  return { rest, share, nomes };
+  // "leve N por R$ X" vale misturando sabores: produtos com o MESMO preço e a MESMA promoção (ex.: os Fritop, os Fini) contam juntos
+  const mix = {};
+  if (regras().misturarLeve !== false) {
+    const grupos = {};
+    carrinho.forEach(i => { const p = db.produtos.find(x => x.id === i.id), q = rest[i.id]; if (!p || !(q > 0) || !podeMisturar(p)) return; (grupos[chaveMix(p)] = grupos[chaveMix(p)] || []).push({ i, p, q }); });
+    Object.keys(grupos).forEach(k => {
+      const g = grupos[k]; if (g.length < 2) return;
+      const p0 = g[0].p, n = Number(p0.leveQtd), tot = g.reduce((s, x) => s + x.q, 0); if (tot < n) return;
+      const separado = g.reduce((s, x) => s + calcLinhaBase(x.p, x.i, x.q).total, 0);
+      const junto = r2(Math.floor(tot / n) * Number(p0.levePreco) + (tot % n) * Number(p0.preco));
+      if (!(junto < separado - 0.001)) return;   // só aplica quando fica mais barato para o cliente
+      let acum = 0;
+      g.forEach((x, idx) => { const parte = idx === g.length - 1 ? r2(junto - acum) : r2(junto * x.q / tot); acum = r2(acum + parte); mix[x.i.id] = { total: parte, regra: `${n} por ${brl(p0.levePreco)} (misturando sabores)` }; });
+    });
+  }
+  return { rest, share, nomes, mix };
 }
+function podeMisturar(p) { return !!p && !p.porPeso && temLeve(p) && !promoFixa(p) && !horarioDe(p); }
+function chaveMix(p) { return [r2(p.preco), Number(p.leveQtd), r2(p.levePreco)].join('|'); }
+function irmaosMix(p) { return regras().misturarLeve !== false && podeMisturar(p) ? produtosAtivos().filter(x => x.id !== p.id && podeMisturar(x) && chaveMix(x) === chaveMix(p)).length : 0; }
 // total de uma linha do carrinho e o que foi aplicado
 function calcLinha(i) {
   const p = db.produtos.find(x => x.id === i.id) || i, cc = calcCarrinho();
-  const cheio = r2(i.preco * i.qtd), b = calcLinhaBase(p, i, cc.rest[i.id] != null ? cc.rest[i.id] : i.qtd);
-  const total = r2(b.total + (cc.share[i.id] || 0));
-  return { total, regra: cc.nomes[i.id] ? 'combo ' + cc.nomes[i.id] : b.regra, economia: r2(cheio - total) };
+  const cheio = r2(i.preco * i.qtd), b = calcLinhaBase(p, i, cc.rest[i.id] != null ? cc.rest[i.id] : i.qtd), m = cc.mix[i.id];
+  const total = r2((m ? m.total : b.total) + (cc.share[i.id] || 0));
+  return { total, regra: cc.nomes[i.id] ? 'combo ' + cc.nomes[i.id] : (m ? m.regra : b.regra), economia: r2(cheio - total) };
 }
-function textoLeve(p) { return temLeve(p) ? `${p.leveQtd} por ${brl(p.levePreco)}` : ''; }
+function textoLeve(p) { return temLeve(p) ? `${p.leveQtd} por ${brl(p.levePreco)}` + (irmaosMix(p) ? ' · misture sabores' : '') : ''; }
 let descontoVenda = 0;   // desconto no total, dado pelo gerente
 function subtotalCarrinho() { return r2(carrinho.reduce((s, i) => s + calcLinha(i).total, 0)); }
 function totalCarrinho() { return r2(Math.max(subtotalCarrinho() - descontoVenda - premioUsado, 0)); }
@@ -3570,7 +3589,7 @@ function renderCarrinho() {
   if (premioUsado > subtotalCarrinho() - descontoVenda) premioUsado = r2(Math.max(subtotalCarrinho() - descontoVenda, 0));
   $('tabelaCarrinho').querySelector('tbody').innerHTML = carrinho.map(i => {
     const L = calcLinha(i), p = db.produtos.find(x => x.id === i.id);
-    const dica = !L.regra && temLeve(p) ? `<div class="ajuda" style="font-size:11px;">Leve ${p.leveQtd} por ${brl(p.levePreco)}</div>` : '';
+    const dica = !L.regra && temLeve(p) ? `<div class="ajuda" style="font-size:11px;">Leve ${p.leveQtd} por ${brl(p.levePreco)}${irmaosMix(p) ? ' · vale misturando sabores' : ''}</div>` : '';
     return `
     <tr><td>${esc(i.nome)}${L.regra ? `<span class="tag-promo">${esc(L.regra)}</span>` : ''}${dica}</td>
     <td><button class="acao secundario" style="padding:2px 9px;" onclick="alterarQtd('${i.id}',-1)">−</button> ${fmtQtd(i)}
@@ -5137,7 +5156,7 @@ async function aplicarSugestao(i) {
 // ── taxas, meta e regras ──
 function carregarRegrasNaTela() {
   const t = db.extras.taxas || {}, r = regras();
-  $('txDebito').value = t.debito || ''; $('txCredito').value = t.credito || ''; $('txPix').value = t.pix || ''; $('rgMeta').value = r.metaDiaria || ''; $('rgSemEstoque').checked = !!r.venderSemEstoque; $('rgTelaTroco').checked = db.config.telaTroco !== false;
+  $('txDebito').value = t.debito || ''; $('txCredito').value = t.credito || ''; $('txPix').value = t.pix || ''; $('rgMeta').value = r.metaDiaria || ''; $('rgSemEstoque').checked = !!r.venderSemEstoque; $('rgMisturar').checked = r.misturarLeve !== false; $('rgTelaTroco').checked = db.config.telaTroco !== false;
   $('avisoServidor').style.display = db.config.servidorAntigo ? 'block' : 'none';
   listarCopias();
 }
@@ -5145,7 +5164,7 @@ async function salvarRegras() {
   if (!(await exigirPin('alterar taxas e regras'))) return;
   const n = id => Math.max(parseFloat($(id).value) || 0, 0);
   setExtra('taxas', { debito: n('txDebito'), credito: n('txCredito'), pix: n('txPix') });
-  setExtra('regras', { metaDiaria: n('rgMeta'), venderSemEstoque: $('rgSemEstoque').checked });
+  setExtra('regras', { metaDiaria: n('rgMeta'), venderSemEstoque: $('rgSemEstoque').checked, misturarLeve: $('rgMisturar').checked });
   mostrarMsg('msgRegras', 'Salvo!', true); renderVitrine(); renderAtalhos();
 }
 
