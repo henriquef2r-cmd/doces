@@ -241,6 +241,7 @@
           <button class="acao secundario somente-desktop" id="btnDividirTela" onclick="alternarTelaDividida()">🖥️ Dividir tela</button>
           <button class="acao secundario somente-desktop" onclick="abrirVisorNovaJanela()">🪟 Visor em nova janela</button>
           <button class="acao secundario" onclick="abrirEncomendas()">🎂 Receber encomenda</button>
+          <button class="acao secundario" onclick="abrirModal('modalReforco')">➕ Pôr troco</button>
           <button class="acao secundario" onclick="abrirModal('modalSangria')">💸 Sangria</button>
           <button class="acao secundario" onclick="prepararFechamento()">🔒 Fechar caixa</button>
         </div>
@@ -804,6 +805,17 @@
   <div class="botoes">
     <button class="acao secundario" onclick="fecharModal('modalDinheiro')">Voltar</button>
     <button class="acao verde" onclick="concluirVenda()">✅ Concluir</button>
+  </div>
+</div></div>
+
+<div class="fundo-modal" id="modalReforco"><div class="modal">
+  <h3>➕ Colocar dinheiro na gaveta (para troco)</h3>
+  <p class="ajuda">Use quando você mesma põe dinheiro no caixa. Fica registrado, soma no "esperado na gaveta" e <b>não</b> entra como venda nem como lucro.</p>
+  <label>Valor colocado (R$)</label><input id="reforcoValor" type="number" step="0.01" inputmode="decimal">
+  <label style="margin-top:8px;">Motivo (opcional)</label><input id="reforcoMotivo" placeholder="ex: moedas para troco">
+  <div class="botoes">
+    <button class="acao secundario" onclick="fecharModal('modalReforco')">Cancelar</button>
+    <button class="acao verde" onclick="registrarReforco()">Registrar</button>
   </div>
 </div></div>
 
@@ -3385,18 +3397,29 @@ function resumoCaixa(cx) {
   const vendas = db.vendas.filter(v => v.caixaId === cx.id && v.status === 'OK');
   const soma = f => r2(vendas.reduce((s, v) => s + partesDe(v).filter(x => f(x.forma)).reduce((t, x) => t + x.valor, 0), 0));
   const vendasDinheiro = soma(f => f === 'Dinheiro'), vendasPix = soma(f => f === 'Pix'), vendasCartao = soma(f => String(f).startsWith('Cartão')), vendasFiado = soma(f => f === 'Fiado');
-  const sangrias = (cx.sangriasLista || []).reduce((s, x) => s + x.valor, 0);
+  const sangrias = (cx.sangriasLista || []).reduce((s, x) => s + x.valor, 0), reforcos = r2((cx.reforcosLista || []).reduce((s, x) => s + x.valor, 0));
   const recebFiado = r2((cx.recebimentos || []).filter(x => x.forma === 'Dinheiro').reduce((s, x) => s + x.valor, 0));
-  return { vendasDinheiro, vendasPix, vendasCartao, vendasFiado, recebFiado, sangrias, totalVendido: r2(vendasDinheiro + vendasPix + vendasCartao + vendasFiado), esperado: r2(cx.trocoInicial + vendasDinheiro + recebFiado - sangrias), qtd: vendas.length };
+  return { vendasDinheiro, vendasPix, vendasCartao, vendasFiado, recebFiado, sangrias, reforcos, totalVendido: r2(vendasDinheiro + vendasPix + vendasCartao + vendasFiado), esperado: r2(cx.trocoInicial + reforcos + vendasDinheiro + recebFiado - sangrias), qtd: vendas.length };
 }
 
 function dadosCaixa(cx) {
   const r = resumoCaixa(cx);
   return { id: cx.id, abertura: cx.abertura, trocoInicial: cx.trocoInicial, fechamento: cx.fechamento, vendasDinheiro: r.vendasDinheiro, sangrias: r.sangrias,
     esperado: r.esperado, contado: cx.contado, diferenca: cx.diferenca, vendasPix: r.vendasPix, vendasCartao: r.vendasCartao, totalVendido: r.totalVendido,
-    obs: [cx.obs, r.vendasFiado ? `Fiado ${brl(r.vendasFiado)}` : '', ...(cx.recebimentos || []).map(x => `Recebido ${brl(x.valor)} em ${x.forma} (${x.cliente})`), ...(cx.sangriasLista || []).map(s => `Sangria ${brl(s.valor)} (${s.motivo || 'sem motivo'})`)].filter(Boolean).join(' · ') };
+    obs: [cx.obs, r.vendasFiado ? `Fiado ${brl(r.vendasFiado)}` : '', ...(cx.recebimentos || []).map(x => `Recebido ${brl(x.valor)} em ${x.forma} (${x.cliente})`), ...(cx.reforcosLista || []).map(s => `Reforço de troco ${brl(s.valor)} (${s.motivo || 'dinheiro colocado na gaveta'})`), ...(cx.sangriasLista || []).map(s => `Sangria ${brl(s.valor)} (${s.motivo || 'sem motivo'})`)].filter(Boolean).join(' · ') };
 }
 
+function registrarReforco() {   // dinheiro colocado na gaveta para dar troco: entra no "esperado", mas não é venda nem lucro
+  const cx = caixaAberto(); if (!cx) return;
+  const valor = parseFloat($('reforcoValor').value);
+  if (!(valor > 0)) { alert('Informe o valor.'); return; }
+  (cx.reforcosLista = cx.reforcosLista || []).push({ valor, motivo: $('reforcoMotivo').value.trim(), data: new Date().toISOString() });
+  enfileirar('caixa', dadosCaixa(cx));
+  salvarDB();
+  $('reforcoValor').value = ''; $('reforcoMotivo').value = '';
+  fecharModal('modalReforco'); renderEstadoCaixa();
+  mostrarToast(`✓ ${brl(valor)} colocado na gaveta (não conta como venda)`);
+}
 function registrarSangria() {
   const cx = caixaAberto(); if (!cx) return;
   const valor = parseFloat($('sangriaValor').value);
@@ -3416,7 +3439,7 @@ function prepararFechamento() {
   $('resumoFechamento').innerHTML = `
     ${r.qtd} venda(s) · total ${brl(r.totalVendido)}<br>
     Dinheiro ${brl(r.vendasDinheiro)} · Pix ${brl(r.vendasPix)} · Cartão ${brl(r.vendasCartao)}${r.vendasFiado ? ' · Fiado ' + brl(r.vendasFiado) : ''}<br>${r.recebFiado ? 'Fiado e encomendas recebidos em dinheiro ' + brl(r.recebFiado) + '<br>' : ''}
-    Troco inicial ${brl(cx.trocoInicial)} · sangrias ${brl(r.sangrias)}<br>
+    Troco inicial ${brl(cx.trocoInicial)}${r.reforcos ? ' · dinheiro colocado ' + brl(r.reforcos) : ''} · sangrias ${brl(r.sangrias)}<br>
     <b>Esperado na gaveta: ${brl(r.esperado)}</b>`;
   $('fechContado').value = ''; $('fechDiferenca').textContent = ''; $('fechObs').value = '';
   abrirModal('modalFechamento');
