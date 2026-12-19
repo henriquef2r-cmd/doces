@@ -5031,7 +5031,7 @@ async function puxarCatalogo(forcar) {
   Object.keys(c.dados || {}).forEach(k => { const d = c.dados[k]; if (!d || k === '_at') return; if (String(d.atualizado) > String(db.extras._at[k] || '')) { db.extras[k] = d.valor; db.extras._at[k] = d.atualizado; mudou++; } });
   const tenho = new Set(db.fiado.map(f => f.id));
   (c.fiado || []).forEach(f => { if (!tenho.has(f.id)) { db.fiado.push(f); mudou++; } });
-  if (c.config) { ['chavePix', 'recebedor', 'cidade'].forEach(k => { if (!db.config[k] && c.config[k]) db.config[k] = c.config[k]; }); if (c.config.fornecedores) db.config.fornecedores = c.config.fornecedores; }
+  if (c.config) { ['chavePix', 'recebedor', 'cidade'].forEach(k => { const v = String(c.config[k] || '').trim(); if (v && v !== db.config[k]) { db.config[k] = v; salvarDB(); try { carregarConfigNaTela(); } catch (e) {} } }); if (c.config.fornecedores) db.config.fornecedores = c.config.fornecedores; }
   db.config.ultimoCatalogo = new Date().toISOString();
   salvarDB();
   if (mudou) { renderAtalhos(); renderVitrine(); if ($('painel-produtos').classList.contains('ativo')) renderProdutos(); if ($('painel-relatorios').classList.contains('ativo')) renderRelatorio(); }
