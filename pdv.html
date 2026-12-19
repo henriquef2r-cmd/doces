@@ -4286,8 +4286,16 @@ const CF_MINUSCULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'com', 'ao',
 const CF_NAO_ITEM = /\b(SUB\s*TOTAL|TOTAL|DESCONTOS?|ACRESCIMO|TROCO|PAGAMENTO|PAGAR|PAGO|PIX|CARTAO|CREDITO|DEBITO|DINHEIRO|CNPJ|CPF|CHAVE|PROTOCOLO|CONSULTE|NFC-?E|SERIE|EMISSAO|AUTORIZACAO|TRIBUTOS|IMPOSTOS|LEI\s*12\.?741|CONSUMIDOR|OPERADOR|CAIXA\s*:|QTD\.?\s*TOTAL|ITENS)\b/i;
 const CF_CABECALHO = /\b(C[OÓ]DIGO|DESCRI[CÇ][AÃ]O|QTDE?|VL\.?\s*UNIT|VALOR\s+UNIT|UNIT[AÁ]RIO|ITEM)\b.*\b(VL|VALOR|TOTAL|QTD|UN)\b/i;
 
+// Unidade entre parênteses depois da quantidade ("1 (pc)", "1 (Kg)", nota de distribuidora). O OCR costuma ler "(pc)" como "(po)" e "(Kg)" como "(Ko)".
+function cfUnidadeParenteses(m, q, u) {
+  const w = u.toUpperCase().replace(/Ç/g, 'C');
+  const ok = /^P[COEQ0]$/.test(w) ? 'PC' : /^K[GQ9O0]$/.test(w) ? 'KG' : /^U[NMH]$/.test(w) ? 'UN'
+    : /^(PCT|PT|PAC|CX|CXA|FD|DZ|DP|SC|BD|G|GR|L|LT|ML|UND|UNID|PCE|PCS|EMB)$/.test(w) ? w : '';
+  return ok ? q + ' ' + ok : m;
+}
 function cfLimparLinhaOCR(x) {
   return String(x || '')
+    .replace(/(\d)\s*[(\[{]\s*([A-Za-zÇç0-9]{1,4})\s*[)\]}]?(?=\s|$)/g, cfUnidadeParenteses)   // "1 (pc)" → "1 PC"
     .replace(/[—–‒―−]/g, ' ')                          // travessões e sinal de menos tipográfico
     .replace(/[|¦‖]/g, ' ')                            // barras verticais de tabela
     .replace(/\bR\s*\$\s*/gi, ' ')                     // "R$" antes dos valores
@@ -4330,14 +4338,16 @@ function cfLerCaudaItem(linha) {
   let i = tk.length - 1;
   let semVirgula = false;
   if (/^\d{3,4}$/.test(tk[i]) && /^[xX×@*]$/.test(tk[i - 1] || '')) { tk[i] = tk[i].slice(0, -2) + ',' + tk[i].slice(-2); semVirgula = true; }   // "x 449" → 4,49
+  let totalCortado = false;
+  if (/^\d{1,7}[.,]\d?$/.test(tk[i]) && i >= 1 && cfEhDinheiro(tk[i - 1]) && tk[i - 1].startsWith(tk[i].replace(/[.,]\d?$/, '') + tk[i].match(/[.,]/)[0])) { tk[i] = tk[i - 1]; totalCortado = true; }   // "40,50 40," → o total saiu cortado na foto: usa o unitário
   if (!cfEhDinheiro(tk[i])) return null;
   let total = cfNumBR(tk[i--]), semTotal = false;
   let unitTok = null;
   if (i >= 0 && cfEhDinheiro(tk[i])) unitTok = tk[i--];
   else if (i >= 1 && /^[xX×@*]$/.test(tk[i])) { unitTok = tk[i + 1]; semTotal = true; }   // "18 PCE x 4,49" sem o total impresso/lido
   if (i >= 0 && /^[xX×@*]$/.test(tk[i])) i--;
-  let un = '';
-  if (i >= 0) { const w = tk[i].toUpperCase().replace(/\.$/, ''); if (CF_UNIDADES[w]) { un = CF_UNIDADES[w]; i--; } }
+  let un = '', unRaw = '';
+  if (i >= 0) { const w = tk[i].toUpperCase().replace(/\.$/, ''); if (CF_UNIDADES[w]) { un = CF_UNIDADES[w]; unRaw = w; i--; } }
   if (i >= 0 && /^[xX×@*]$/.test(tk[i])) i--;
   if (i < 0 || !cfEhQtd(tk[i])) {
     // sem quantidade antes do unitário: "2 x" faltando, aceita só se houver unidade e o "unitário" for na verdade a quantidade
@@ -4369,7 +4379,8 @@ function cfLerCaudaItem(linha) {
   if (!un && !/\s[xX×@*]\s/.test(' ' + linha + ' ') && !confere) return null;
   if (!un && !confere && !ajuste) return null;
   if (!un && ajuste && !/\s[xX×@*]\s/.test(' ' + linha + ' ')) return null;
-  return { desc, qtd, unidade: un || 'UN', unit: Math.round(unitFinal * 10000) / 10000, total, confere: confere || !!ajuste, ajuste, semUnit: !unitTok || semTotal };
+  if (totalCortado) { if (Math.abs(qtd - 1) > 0.001) return null; ajuste = (ajuste ? ajuste + '; ' : '') + 'o total da linha saiu cortado na foto; usei o valor unitário'; }
+  return { desc, qtd, unidade: un || 'UN', unRaw, unit: Math.round(unitFinal * 10000) / 10000, total, confere: confere || !!ajuste, ajuste, semUnit: !unitTok || semTotal };
 }
 
 // Código de produto lido com letras no lugar dos zeros: "OODOOS063117", "Oonoo4334090", "Dodosoenoss"
@@ -4503,7 +4514,7 @@ function cfParseTexto(t) {
   const usada = new Set();
   const podeSerTexto = k => k >= 0 && k < linhas.length && !usada.has(k) && !CF_NAO_ITEM.test(semAcento(linhas[k])) && !CF_CABECALHO.test(semAcento(linhas[k]))
     && !cfLerCaudaItem(linhas[k]) && /[A-Za-zÀ-ú]{3,}/.test(linhas[k]) && !/\d{2}[\/.-]\d{2}[\/.-]\d{2,4}/.test(linhas[k])
-    && !/\b\d+(?:[.,]\d+)?\s*(?:PCE|PCS|PC|UN|UND|UM|CX|PCT|FD|DZ|KG)\b/i.test(linhas[k])        // tem "qtd + unidade": é outro produto
+    && !(/\b\d+(?:[.,]\d+)?\s*(?:PCE|PCS|PC|UN|UND|UM|CX|PCT|FD|DZ|KG)\b/i.test(linhas[k]) && (/^\d/.test(linhas[k]) || /\d,\d{2}/.test(linhas[k])))   // começa com "qtd + unidade" ou tem valor: é outro produto ("BACON ... - 10UN." é só descrição)
     && !cfPareceCodigo(linhas[k].split(' ')[0]);                                                // começa com código: é outro produto
   for (let k = 0; k < linhas.length; k++) {
     const L = linhas[k];
@@ -4515,14 +4526,35 @@ function cfParseTexto(t) {
     const descSemNum = desc.replace(/^\s*\d{1,4}[.)-]?\s*/, '').replace(/^\d{4,14}\s*/, '');
     // descrição só com código (ou vazia): o nome está na linha de cima
     if (!/[A-Za-zÀ-ú]{3,}/.test(descSemNum) && podeSerTexto(k - 1)) { desc = linhas[k - 1] + ' ' + desc; usada.add(k - 1); }
-    // descrição que continua na linha de baixo (ex.: "ESPECIALIDADES 220G NESTLE")
-    if (podeSerTexto(k + 1) && !cfLerCaudaItem(linhas[k + 1]) && (k + 2 >= linhas.length || cfLerCaudaItem(linhas[k + 2]) || CF_NAO_ITEM.test(semAcento(linhas[k + 2])) || /^\d/.test(linhas[k + 2]))) {
-      if (!/^\d/.test(linhas[k + 1])) { desc = desc + ' ' + linhas[k + 1]; usada.add(k + 1); }
+    // descrição que continua nas linhas de baixo (ex.: "ESPECIALIDADES 220G NESTLE", ou 2-3 linhas na nota de distribuidora).
+    // Junta as linhas de texto seguidas; se a próxima linha de produto não tiver nome (nome impresso acima dos valores), a última linha de texto é dela.
+    {
+      const cont = [];
+      for (let j = k + 1; j <= k + 3 && podeSerTexto(j) && (!/^\d/.test(linhas[j]) || /^\d{1,3}\s+[A-Za-zÀ-ú]{3,}/.test(linhas[j])); j++) cont.push(j);
+      if (cont.length) {
+        const m = cont[cont.length - 1] + 1, cm = m < linhas.length && !usada.has(m) ? cfLerCaudaItem(linhas[m]) : null;
+        if (cm && !/[A-Za-zÀ-ú]{3,}/.test(cm.desc.replace(/^\s*\d{1,4}[.)-]?\s*/, '').replace(/^\d{4,14}\s*/, ''))) cont.pop();
+        cont.forEach(j => { desc = desc + ' ' + linhas[j]; usada.add(j); });
+      }
+      // código do produto que o OCR pôs na linha de baixo ("POLPA 100% NATURAL - 1 PC 31,00 31,00" / "5000131 MARACUJÁ")
+      const j2 = k + 1 + cont.length, w0 = (linhas[j2] || '').split(' ')[0];
+      if (!cont.length && j2 < linhas.length && !usada.has(j2) && /^\d{4,14}$/.test(w0) && !/^\s*(?:\d{1,4}[.)-]?\s+)?\d{4,14}\b/.test(desc)
+        && /[A-Za-zÀ-ú]{3,}/.test(linhas[j2]) && !cfLerCaudaItem(linhas[j2]) && !CF_NAO_ITEM.test(semAcento(linhas[j2]))) {
+        desc = w0 + ' ' + desc + ' ' + linhas[j2].slice(w0.length).trim(); usada.add(j2);
+      }
     }
     const d = cfLimparDescricao(desc);
     if (d.nome.replace(/[^A-Za-zÀ-ú]/g, '').length < 3) continue;
     const it = { nome: d.nome, qtd: c.qtd, unidade: c.unidade, multiplicador: 1, custo: c.unit, total: c.total, desconto: 0, codigo: '', ean: d.ean, codigoFornecedor: d.codigo, preco: 0 };
     const alertas = d.avisos.slice();
+    if (/^(PC|PCT|PT|PAC|PACOTE|PACOTES|CX|CXA|CAIXA|CAIXAS|FD|FARDO|DP|DISPLAY|EMB|SC|SACO|BD|BANDEJA)$/.test(c.unRaw || '')) {
+      const pc = semAcento(d.nome).match(/\b(?:C\s*\/\s*)?(\d{1,3})\s*(?:UN|UND|UNID|UNIDS|UNIDADES)\b\.?(?!\s*X)/i);
+      const n = pc ? Number(pc[1]) : 0;
+      if (n > 1 && n <= 500) {
+        it.multiplicador = n; it.unidade = /^(CX|CXA|CAIXA|CAIXAS)$/.test(c.unRaw) ? 'CX' : 'PCT';
+        alertas.push(`pela descrição, cada ${c.unRaw === 'PC' ? 'pacote' : it.unidade} traz ${n} unidades: entram ${Math.round(c.qtd * n * 1000) / 1000} no estoque a ${(c.unit / n).toFixed(2).replace('.', ',')} cada. Se não for assim, ajuste "Unid. por embalagem"`);
+      }
+    }
     if (c.ajuste) alertas.push(c.ajuste);
     if (!c.confere) alertas.push(`quantidade × unitário (${c.qtd} × ${String(c.unit).replace('.', ',')}) não bate com o total ${String(c.total).replace('.', ',')}`);
     if (alertas.length) it._alerta = alertas.join('; ');
@@ -4533,7 +4565,7 @@ function cfParseTexto(t) {
   const juntar = linhas.join('\n'), juntarSA = semAcento(juntar);
   const data = [...juntar.matchAll(/\b(\d{2})[\/.-](\d{2})[\/.-](\d{4})\b/g)].find(m => +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) || [];
   const cnpj = (juntar.match(/\b\d{2}\.?\d{3}\.?\d{3}\s*\/\s*\d{4}\s*-?\s*\d{2}\b/) || [''])[0].replace(/\s/g, '');
-  const numero = (juntarSA.match(/NFC?-?E\s*N?[º°O.]?\s*:?\s*(\d{1,9})/i) || juntarSA.match(/\b(?:CUPOM|COO|NOTA|N[UU]M\.?\s*DA\s*VENDA|VENDA|PEDIDO)\s*(?:FISCAL)?\s*(?:N[º°O.]?)?\s*:?\s*(\d{3,9})/i) || [])[1] || '';
+  const numero = (juntarSA.match(/NFC?-?E\s*N?[º°O.]?\s*:?\s*(\d{1,9})/i) || juntarSA.match(/\bTRANSACAO\s*(?:N[º°O.]?)?\s*:?[^\d\n]{0,40}\n?[^\d\n]{0,60}(\d{4,9})\b/i) || juntarSA.match(/\b(?:CUPOM|COO|NOTA|N[UU]M\.?\s*DA\s*VENDA|VENDA|PEDIDO)\s*(?:FISCAL)?\s*(?:N[º°O.]?)?\s*:?\s*(\d{3,9})/i) || [])[1] || '';
   const chave = (juntar.replace(/[^\d\n ]/g, ' ').match(/(?:\d{4}\s?){11}/) || [''])[0].replace(/\s/g, '');
   const valorDaLinha = re => { for (const L of linhas) { if (re.test(semAcento(L))) { const n = L.match(/\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2}/g); if (n) return cfNumBR(n[n.length - 1]); } } return NaN; };
   const somaItens = Math.round(itens.reduce((s, x) => s + x.total, 0) * 100) / 100;
@@ -4546,7 +4578,7 @@ function cfParseTexto(t) {
   let fornecedor = '';
   const iC = linhas.findIndex(L => /CNPJ/i.test(L));
   if (iC >= 0) { fornecedor = linhas[iC].replace(/.*?\d{2}\.?\d{3}\.?\d{3}\s*\/\s*\d{4}\s*-?\s*\d{2}/, '').replace(/^[\s:-]+/, '').trim(); if (fornecedor.length < 3 && iC > 0) fornecedor = linhas[iC - 1]; }
-  if (fornecedor.length < 3) fornecedor = linhas.find(L => /[A-Za-zÀ-ú]{3,}/.test(L) && !/\d{2}[\/.-]\d{2}[\/.-]\d{2,4}/.test(L)) || '';   // sem CNPJ: nome da loja no topo
+  if (fornecedor.length < 3) fornecedor = linhas.find((L, ix) => !usada.has(ix) && !cfLerCaudaItem(L) && !(CF_NAO_ITEM.test(semAcento(L)) && !/CNPJ/i.test(L)) && /[A-Za-zÀ-ú]{3,}/.test(L) && !/\d{2}[\/.-]\d{2}[\/.-]\d{2,4}/.test(L) && !/\b(TRANSACAO|DATA\s*\/\s*HORA|VENDA|CLIENTE|DOCUMENTO|TEL|WHATSAPP|FACEBOOK|INSTAGRAM|E-?MAIL|CEP)\b/i.test(semAcento(L)) && !CF_CABECALHO.test(semAcento(L))) || '';   // sem CNPJ: nome da loja no topo
 
   if (!itens.length) avisos.push('Nenhuma linha de produto reconhecida.');
   if (itens.length && Number.isFinite(desconto) && desconto > 0) avisos.push(`A nota tem desconto de R$ ${desconto.toFixed(2).replace('.', ',')}: os custos acima estão sem esse desconto. Ajuste o custo ou a coluna de desconto de cada item.`);
@@ -4558,6 +4590,41 @@ function cfParseTexto(t) {
   return { tipo: 'compra', id: chaveOk ? chave : '', chave: chaveOk ? chave : '', fornecedor: fornecedor.slice(0, 120), cnpj, numero,
     data: data.length ? `${data[3]}-${data[2]}-${data[1]}` : '', total: Math.round(total * 100) / 100, desconto: Number.isFinite(desconto) ? desconto : 0, totalBruto: Number.isFinite(totalBruto) && Number.isFinite(desconto) && desconto > 0 ? totalBruto : 0,
     itens, avisosLeitura: avisos, origem: 'Leitura OCR (revisão obrigatória)', textoOCR: t };
+}
+// ── Duas leituras da mesma foto (modos diferentes do OCR): cada uma pode perder linhas diferentes ──
+function cfSomaItens(d) { return Math.round((d.itens || []).reduce((s, x) => s + (Number(x.total) || 0), 0) * 100) / 100; }
+function cfFaltaLinha(d) { return !!(d && d.itens && d.itens.length && Number(d.total) > 0 && Math.abs(cfSomaItens(d) - Number(d.total)) > 0.05); }
+function cfMesmoItem(a, b) {
+  const ca = String(a.codigoFornecedor || a.ean || ''), cb = String(b.codigoFornecedor || b.ean || '');
+  if (ca.length >= 5 && cb.length >= 5 && (ca.endsWith(cb) || cb.endsWith(ca))) return true;   // "29500489" lido a mais = "9500489"
+  const pal = n => new Set(String(n || '').split(/\s+/).map(cfNorm).filter(w => w.length >= 3));
+  const A = pal(a.nome), B = pal(b.nome); if (!A.size || !B.size) return false;
+  let com = 0; A.forEach(w => { if (B.has(w)) com++; });
+  return com / Math.min(A.size, B.size) >= 0.7 && Math.abs((Number(a.total) || 0) - (Number(b.total) || 0)) < 0.06;
+}
+function cfJuntarLeituras(a, b) {
+  if (!b || !b.itens || !b.itens.length) return a;
+  if (!a || !a.itens || !a.itens.length) return b;
+  // junta as duas listas sem repetir, pondo cada linha que só a 2ª leitura achou logo depois da linha vizinha dela
+  const itens = a.itens.slice(); let ultimo = -1;
+  b.itens.forEach(it => {
+    const k = itens.findIndex(x => cfMesmoItem(x, it));
+    if (k >= 0) { ultimo = k; return; }
+    itens.splice(ultimo + 1, 0, it); ultimo++;
+  });
+  const uniao = Object.assign({}, a, { itens });
+  ['data', 'numero', 'fornecedor', 'cnpj', 'chave', 'id'].forEach(k => { if (!uniao[k] && b[k]) uniao[k] = b[k]; });
+  const alvo = Number(a.total) || Number(b.total) || 0;
+  const dif = d => alvo > 0 ? Math.abs(cfSomaItens(d) - alvo) : 0;
+  const melhor = [uniao, a, b].sort((x, y) => dif(x) - dif(y) || y.itens.length - x.itens.length)[0];
+  const r = Object.assign({}, melhor, { total: alvo || melhor.total });
+  r.avisosLeitura = (melhor.avisosLeitura || []).filter(t => !/^A soma dos itens|item\(ns\) com ⚠|^Nenhuma linha de produto/.test(t));
+  if (melhor === uniao) r.avisosLeitura.unshift('A foto foi lida de dois jeitos e as linhas foram juntadas.');
+  if (alvo > 0 && dif(r) > 0.05) r.avisosLeitura.push(`A soma dos itens (R$ ${cfSomaItens(r).toFixed(2).replace('.', ',')}) é diferente do total da nota (R$ ${alvo.toFixed(2).replace('.', ',')}): pode faltar alguma linha.`);
+  const comAlerta = r.itens.filter(i => i._alerta).length;
+  if (comAlerta) r.avisosLeitura.push(`${comAlerta} item(ns) com ⚠ precisam de conferência.`);
+  r.textoOCR = [a.textoOCR, b.textoOCR].filter(Boolean).join('\n');
+  return r;
 }
 // ── Chave de acesso da NF-e/NFC-e (44 dígitos): validação e dados que ela já traz ──
 function cfChaveValida(ch) {
@@ -4628,7 +4695,7 @@ function cfAplicarRateioDesconto() {
   $('cfInfoDesconto').textContent = on && f < 1 ? `Todos os custos ×${f.toFixed(4)} (desconto de ${((1 - f) * 100).toFixed(1).replace('.', ',')}%). O total fica certo, mas o desconto real pode variar de produto para produto: confira os custos.` : '';
 }
 let cfLendo=false;
-async function importarCompra(ev){const f=ev.target.files[0];ev.target.value='';if(!f)return;if(cfLendo){alert('Já há uma nota sendo lida. Espere terminar.');return;}cfLendo=true;cfStatus('Lendo "'+f.name+'". Fotos e PDF podem levar de 1 a 3 minutos. Não feche esta tela.');try{$('msgEntrada').scrollIntoView({block:'center'});}catch(e){}try{let d;let ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();const tp=String(f.type||'');if(!['json','xml','pdf','png','jpg','jpeg','webp'].includes(ext)){ext=/pdf/.test(tp)?'pdf':/xml/.test(tp)?'xml':/json/.test(tp)?'json':/jpe?g/.test(tp)?'jpg':/png/.test(tp)?'png':/webp/.test(tp)?'webp':ext;}if(ext==='heic'||ext==='heif'||/hei[cf]/.test(tp))throw new Error('Esta foto está no formato HEIC (iPhone), que o navegador não lê. Tire um print da foto ou, no iPhone, mude em Ajustes → Câmera → Formatos → "Mais compatível", e envie de novo.');if(ext==='json'){d=JSON.parse(await f.text());if(d.tipo!=='compra'||!Array.isArray(d.itens))throw new Error('JSON não contém uma compra válida.');}else if(ext==='xml'){d=cfParseXml(await f.text());}else if(ext==='pdf'){d=cfParseTexto(await cfLerPdf(f));}else if(['jpg','jpeg','png','webp'].includes(ext)){d=cfParseTexto(await cfOcrImagem(f,'6'));if(!d.itens.length){const d2=cfParseTexto(await cfOcrImagem(f,'4'));if(d2.itens.length)d=d2;}try{cfStatus('Procurando o QR Code da nota...');const qr=await cfComPrazo(cfLerQrNota(f),40,'A busca do QR Code');if(qr)cfAplicarChave(d,qr);}catch(e){}}else throw new Error('Formato não suportado ('+(ext||tp||'sem extensão')+'). Envie XML, PDF, foto JPG/PNG ou JSON.');if(!d.itens||!d.itens.length){const amostra=String(d.textoOCR||'').replace(/\s+/g,' ').trim().slice(0,260);throw new Error('Não identifiquei automaticamente uma linha de produto. O arquivo foi lido, mas o formato da tabela não correspondeu aos padrões. Texto reconhecido: '+(amostra||'(nenhum texto reconhecido)')+'. Você poderá tentar outra foto ou usar a conferência manual.');}d.arquivo=f.name;d.id=d.id||('DOC-'+await cfHash(f));$('msgEntrada').className='msg';abrirRevisaoCompraFiscal(d);}catch(e){mostrarMsg('msgEntrada','Falha na leitura: '+((e&&e.message)||String(e)||'erro desconhecido'),false);try{$('msgEntrada').scrollIntoView({block:'center'});}catch(x){}}finally{cfLendo=false;}}
+async function importarCompra(ev){const f=ev.target.files[0];ev.target.value='';if(!f)return;if(cfLendo){alert('Já há uma nota sendo lida. Espere terminar.');return;}cfLendo=true;cfStatus('Lendo "'+f.name+'". Fotos e PDF podem levar de 1 a 3 minutos. Não feche esta tela.');try{$('msgEntrada').scrollIntoView({block:'center'});}catch(e){}try{let d;let ext=(f.name.includes('.')?f.name.split('.').pop():'').toLowerCase();const tp=String(f.type||'');if(!['json','xml','pdf','png','jpg','jpeg','webp'].includes(ext)){ext=/pdf/.test(tp)?'pdf':/xml/.test(tp)?'xml':/json/.test(tp)?'json':/jpe?g/.test(tp)?'jpg':/png/.test(tp)?'png':/webp/.test(tp)?'webp':ext;}if(ext==='heic'||ext==='heif'||/hei[cf]/.test(tp))throw new Error('Esta foto está no formato HEIC (iPhone), que o navegador não lê. Tire um print da foto ou, no iPhone, mude em Ajustes → Câmera → Formatos → "Mais compatível", e envie de novo.');if(ext==='json'){d=JSON.parse(await f.text());if(d.tipo!=='compra'||!Array.isArray(d.itens))throw new Error('JSON não contém uma compra válida.');}else if(ext==='xml'){d=cfParseXml(await f.text());}else if(ext==='pdf'){d=cfParseTexto(await cfLerPdf(f));}else if(['jpg','jpeg','png','webp'].includes(ext)){d=cfParseTexto(await cfOcrImagem(f,'6'));if(!d.itens.length||cfFaltaLinha(d)){/* faltou linha (a soma não bate com o total): lê de novo em outro modo e junta as duas leituras */const d2=cfParseTexto(await cfOcrImagem(f,'4'));d=cfJuntarLeituras(d,d2);}try{cfStatus('Procurando o QR Code da nota...');const qr=await cfComPrazo(cfLerQrNota(f),40,'A busca do QR Code');if(qr)cfAplicarChave(d,qr);}catch(e){}}else throw new Error('Formato não suportado ('+(ext||tp||'sem extensão')+'). Envie XML, PDF, foto JPG/PNG ou JSON.');if(!d.itens||!d.itens.length){const amostra=String(d.textoOCR||'').replace(/\s+/g,' ').trim().slice(0,260);throw new Error('Não identifiquei automaticamente uma linha de produto. O arquivo foi lido, mas o formato da tabela não correspondeu aos padrões. Início do texto reconhecido: '+(amostra||'(nenhum texto reconhecido)')+'. Você poderá tentar outra foto ou usar a conferência manual.');}d.arquivo=f.name;d.id=d.id||('DOC-'+await cfHash(f));$('msgEntrada').className='msg';abrirRevisaoCompraFiscal(d);}catch(e){mostrarMsg('msgEntrada','Falha na leitura: '+((e&&e.message)||String(e)||'erro desconhecido'),false);try{$('msgEntrada').scrollIntoView({block:'center'});}catch(x){}}finally{cfLendo=false;}}
 async function cfHash(file){const b=await file.arrayBuffer(),h=await crypto.subtle.digest('SHA-256',b);return Array.from(new Uint8Array(h)).map(x=>x.toString(16).padStart(2,'0')).join('');}
 function cfSimilar(a,b){a=cfNorm(a);b=cfNorm(b);if(!a||!b)return 0;if(a===b)return 1;const grams=x=>{const z=new Set();for(let i=0;i<x.length-1;i++)z.add(x.slice(i,i+2));return z;};const A=grams(a),B=grams(b);let inter=0;A.forEach(x=>{if(B.has(x))inter++;});return A.size+B.size?2*inter/(A.size+B.size):0;}
 function cfEncontrar(it){const ativos=produtosAtivos();const cod=String(it.ean||it.codigo||'').trim();return ativos.find(p=>cod&&(String(p.codigo||'')===cod||String(p.ean||'')===cod))||ativos.find(p=>cfNorm(p.nome)===cfNorm(it.nome))||null;}
