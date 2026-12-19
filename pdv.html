@@ -3323,12 +3323,44 @@ async function buscarEntradas(forcar) {
 let ultimaTentativaHistoricoFiscal = 0;
 async function cfEnviarHistoricoPendente(){if(!db.config.url||!db.config.token)return;const pend=db.historicoCompras.filter(n=>n&&n.status==='APLICADA_LOCAL').slice(0,5);for(const n of pend){try{const r=await cfApiFiscal('registrarNotaFiscal',n);if(r.ok&&r.resultado&&r.resultado.registrada)n.status='REGISTRADA_CENTRAL';else if(r.ok&&r.resultado&&r.resultado.duplicada)n.status='DUPLICIDADE_CENTRAL';}catch(e){break;}}if(pend.length)salvarDB();}
 
+// Vendas feitas em outro aparelho (outro celular/computador com o mesmo caixa na planilha):
+// cada aparelho só guardava as próprias vendas, então o resumo do dia e o relatório daqui
+// não mostravam as do outro. Agora o PDV traz da planilha as vendas que não tem e marca como
+// "outro aparelho". Não mexe no estoque (o estoque já vem certo do catálogo) nem na gaveta deste caixa.
+let ultimaBuscaVendas = 0;
+async function puxarVendasDeOutros(forcar) {
+  if (!db.config.url || !db.config.token) return;
+  if (!forcar && Date.now() - ultimaBuscaVendas < 3 * 60000) return;
+  ultimaBuscaVendas = Date.now();
+  const r = await (await fetch(`${db.config.url}?acao=restaurar&token=${encodeURIComponent(db.config.token)}`)).json();
+  if (!r.ok || !r.dados || !Array.isArray(r.dados.vendas)) return;
+  const pendentes = new Set(db.fila.filter(e => e.dados && (e.tipo === 'venda' || e.tipo === 'estorno' || e.tipo === 'pagamento')).map(e => e.dados.id));
+  let mudou = 0;
+  r.dados.vendas.forEach(sv => {
+    if (!sv || !sv.id || !sv.data || isNaN(new Date(sv.data))) return;
+    const lv = db.vendas.find(x => x.id === sv.id);
+    if (!lv) {
+      db.vendas.push(Object.assign({}, sv, { itens: Array.isArray(sv.itens) ? sv.itens : [], total: Number(sv.total) || 0, lucro: Number(sv.lucro) || 0, status: sv.status || 'OK', deOutroAparelho: true }));
+      mudou++;
+    } else if (lv.deOutroAparelho && !pendentes.has(lv.id) && sv.status && sv.status !== lv.status) {
+      lv.status = sv.status; if (sv.estornadaEm) lv.estornadaEm = sv.estornadaEm; if (sv.motivoEstorno) lv.motivoEstorno = sv.motivoEstorno;
+      mudou++;
+    }
+  });
+  if (!mudou) return;
+  db.vendas.sort((a, b) => new Date(a.data) - new Date(b.data));
+  salvarDB();
+  atualizarCabecalho();
+  try { if ($('painel-relatorios') && $('painel-relatorios').classList.contains('ativo')) renderRelatorio(); } catch (e) {}
+}
+
 let sincronizando = false;
 async function sincronizar(manual) {
   if (sincronizando || !db.config.url || !db.config.token) { if (manual && !db.config.url) irPara('config'); return; }
   if(Date.now()-ultimaTentativaHistoricoFiscal>5*60000){ultimaTentativaHistoricoFiscal=Date.now();try{await cfEnviarHistoricoPendente();}catch(e){}}
   try { await buscarEntradas(manual); } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
   try { await puxarCatalogo(manual); } catch (e) { /* planilha antiga ou sem conexão */ }
+  try { await puxarVendasDeOutros(manual); } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
   copiaAutomatica();
   if (!db.fila.length) { atualizarCabecalho(); return; }
   sincronizando = true;
@@ -4043,7 +4075,7 @@ function renderRelatorio() {
 
   $('tabelaVendas').innerHTML = noPeriodo.slice(0, 300).map(v => `
     <tr class="${v.status === 'ESTORNADA' ? 'estornada' : ''}"><td>${new Date(v.data).toLocaleString('pt-BR')}</td>
-    <td>${v.itens.reduce((s, i) => s + i.qtd, 0)} item(ns)</td><td>${esc(v.pagamento)}${v.cliente ? '<br><span class="ajuda">' + esc(v.cliente.nome) + '</span>' : ''}</td><td>${brl(v.total)}</td>
+    <td>${v.itens.reduce((s, i) => s + i.qtd, 0)} item(ns)</td><td>${esc(v.pagamento)}${v.cliente ? '<br><span class="ajuda">' + esc(v.cliente.nome) + '</span>' : ''}${v.deOutroAparelho ? '<br><span class="ajuda">vendida em outro aparelho</span>' : ''}</td><td>${brl(v.total)}</td>
     <td>${v.status === 'ESTORNADA' ? '<span class="badge estornada" title="' + esc(v.motivoEstorno || '') + '">Estornada</span> <button class="acao secundario" style="padding:6px 10px;" onclick="abrirVenda(\''+v.id+'\')">Ver</button>' : `<button class="acao" style="padding:6px 12px;" onclick="abrirVenda('${v.id}')">Opções ▸</button>`}</td></tr>`).join('');
   $('vendasVazio').style.display = noPeriodo.length ? 'none' : 'block';
 
@@ -4161,7 +4193,7 @@ async function salvarConexao() {
 function enviarTudoDeNovo(silencioso) {
   db.produtos.forEach(p => enfileirar('produto', p));
   db.caixas.forEach(c => enfileirar('caixa', dadosCaixa(c)));
-  db.vendas.forEach(v => { enfileirar('venda', Object.assign({}, v, { baixaServidor: false })); if (v.status === 'ESTORNADA') enfileirar('estorno', { id: v.id, data: v.estornadaEm || v.data, motivo: v.motivoEstorno || '' }); });
+  db.vendas.forEach(v => { if (v.deOutroAparelho) return; enfileirar('venda', Object.assign({}, v, { baixaServidor: false })); if (v.status === 'ESTORNADA') enfileirar('estorno', { id: v.id, data: v.estornadaEm || v.data, motivo: v.motivoEstorno || '' }); });
   db.fiado.forEach(f => enfileirar('fiado', f));
   salvarDB();
   if (!silencioso) mostrarMsg('msgConexao', 'Tudo colocado na fila. A planilha ignora o que já tem, então não duplica.', true);
