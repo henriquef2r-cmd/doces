@@ -4985,6 +4985,12 @@ async function puxarCatalogo(forcar) {
     if (JSON.stringify(lp) !== antes) mudou++;
   });
   (c.inativos || []).forEach(id => { const lp = db.produtos.find(x => x.id === id); if (lp && !lp.inativo && !pend.has(id)) { lp.inativo = true; mudou++; } });
+  // produto que só existe neste aparelho (ex.: lista inicial antiga, ou apagado/trocado na planilha) e não tem nada para enviar:
+  // a planilha é quem manda no catálogo, então ele sai do caixa e dos botões rápidos (fica inativo aqui, sem apagar vendas antigas)
+  if ((c.produtos || []).length) {
+    const naoSaiuDaqui = new Set(db.fila.filter(e => e.dados).map(e => e.tipo === 'produto' ? e.dados.id : e.dados.idProduto).filter(Boolean));
+    db.produtos.forEach(lp => { if (!lp.inativo && !noServidor.has(lp.id) && !naoSaiuDaqui.has(lp.id) && !carrinho.some(i => i.id === lp.id)) { lp.inativo = true; mudou++; } });
+  }
   Object.keys(c.dados || {}).forEach(k => { const d = c.dados[k]; if (!d || k === '_at') return; if (String(d.atualizado) > String(db.extras._at[k] || '')) { db.extras[k] = d.valor; db.extras._at[k] = d.atualizado; mudou++; } });
   const tenho = new Set(db.fiado.map(f => f.id));
   (c.fiado || []).forEach(f => { if (!tenho.has(f.id)) { db.fiado.push(f); mudou++; } });
