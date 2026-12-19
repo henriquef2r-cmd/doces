@@ -3351,6 +3351,7 @@ async function puxarVendasDeOutros(forcar) {
   db.vendas.sort((a, b) => new Date(a.data) - new Date(b.data));
   salvarDB();
   atualizarCabecalho();
+  try { const cx = caixaAberto(); if (cx) $('infoCaixa').innerHTML = textoInfoCaixa(cx); } catch (e) {}
   try { if ($('painel-relatorios') && $('painel-relatorios').classList.contains('ativo')) renderRelatorio(); } catch (e) {}
 }
 
@@ -3402,13 +3403,17 @@ function atualizarInfoFila() {
 // ============================================================
 function caixaAberto() { return db.caixas.find(c => !c.fechamento) || null; }
 
+function textoInfoCaixa(cx) {
+  const r = resumoCaixa(cx);
+  const ab = new Date(cx.abertura), hojeAb = ab.toDateString() === new Date().toDateString();
+  return `Caixa aberto ${hojeAb ? 'às' : 'desde'} <b>${hojeAb ? ab.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ab.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b> · troco ${brl(cx.trocoInicial)} · vendido neste aparelho ${brl(r.totalVendido)} · na gaveta (esperado) <b>${brl(r.esperado)}</b>` + (() => { const hoje = new Date().toDateString(), vh = db.vendas.filter(v => v.status === 'OK' && new Date(v.data).toDateString() === hoje), outros = vh.filter(v => v.deOutroAparelho); return outros.length ? `<br>Loja hoje, todos os aparelhos: <b>${brl(vh.reduce((s, v) => s + v.total, 0))}</b> em ${vh.length} venda(s), ${outros.length} delas no outro aparelho` : ''; })();
+}
 function renderEstadoCaixa() {
   const cx = caixaAberto();
   $('cardCaixaFechado').style.display = cx ? 'none' : 'block';
   $('areaCaixaAberto').style.display = cx ? 'block' : 'none';
   if (cx) {
-    const r = resumoCaixa(cx);
-    $('infoCaixa').innerHTML = `Caixa aberto às <b>${new Date(cx.abertura).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</b> · troco ${brl(cx.trocoInicial)} · vendido ${brl(r.totalVendido)} · na gaveta (esperado) <b>${brl(r.esperado)}</b>`;
+    $('infoCaixa').innerHTML = textoInfoCaixa(cx);
     focarLeitor();
   } else setTimeout(() => { if (!ehCelular()) $('trocoInicial').focus(); }, 50);
   renderAtalhos(); renderVitrine(); atualizarBarraVenda();
