@@ -368,6 +368,14 @@
         <div class="campo"><label>Preço por quantidade: leve (un)</label><input id="pLeveQtd" type="number" step="1" placeholder="ex: 3"></div>
         <div class="campo"><label>... por (R$ no total)</label><input id="pLevePreco" type="number" step="0.01" placeholder="ex: 2,00"></div>
       </div>
+      <details class="campo" id="blocoBase" style="margin:4px 0 10px;">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;">☕ Tira do estoque de outro item (tamanhos da mesma cápsula ou polpa)</summary>
+        <div class="grid4" style="margin-top:8px;">
+          <div class="campo"><label>Tira do estoque de</label><select id="pBase" onchange="mudouBaseForm()"><option value="">ninguém (estoque próprio)</option></select></div>
+          <div class="campo"><label>Quanto usa por unidade vendida</label><input id="pBaseQtd" type="number" step="1" min="1" placeholder="ex: 2"></div>
+          <div class="campo ajuda" style="grid-column:span 2;display:flex;align-items:flex-end;">Ex.: café M usa 2 da cápsula. A venda tira da cápsula, o estoque deste item passa a ser calculado e a lista do que está acabando fala só da cápsula. Dê entrada sempre na cápsula.</div>
+        </div>
+      </details>
       <div class="campo" style="display:flex;gap:8px;align-items:center;">
         <input id="pAtalho" type="checkbox" style="width:auto;"><label for="pAtalho" style="margin:0;font-size:12.5px;cursor:pointer;">⚡ Mostrar como botão rápido no caixa (para produto solto, sem código de barras: o código pode ficar vazio)</label>
       </div>
@@ -3200,6 +3208,7 @@ function carregarDB() {
   return d;
 }
 function salvarDB() {
+  try { atualizarDerivados(); } catch (e) {}
   try { localStorage.setItem(DB_KEY, JSON.stringify(db)); }
   catch (e) { alert('Não foi possível salvar no navegador: ' + e.message + '\nExporte um backup agora.'); }
 }
@@ -3275,7 +3284,9 @@ function atualizarCabecalho() {
 // FILA DE SINCRONIZAÇÃO
 // ============================================================
 function enfileirar(tipo, dados) {
-  db.fila.push({ idEvento: novoId('E'), tipo, dados: JSON.parse(JSON.stringify(dados)) });
+  dados = JSON.parse(JSON.stringify(dados));
+  if (tipo === 'produto' && dados && !dados.semEstoque && ligacaoDe(dados.id)) dados.estoque = 0;   // tamanho ligado: na planilha o estoque fica na base
+  db.fila.push({ idEvento: novoId('E'), tipo, dados });
 }
 
 // Entradas de mercadoria lançadas pelo app do celular: o PDV busca,
@@ -3584,6 +3595,29 @@ inputCodigo.addEventListener('keydown', e => {
 });
 
 function produtosAtivos() { return db.produtos.filter(p => !p.inativo); }
+// ── tamanhos que tiram do mesmo estoque (ex.: café P usa 1 cápsula, café M usa 2 da mesma cápsula) ──
+// a ligação fica em _PDV_DADOS (chave baseEstoque) e vale para todos os aparelhos; o estoque do tamanho é calculado pelo da base
+const BASE_ESTOQUE_INICIAL = { Pmxmp4p1as3n4: { base: 'Pmxwcapmocha1', qtd: 1 }, Pmxmp4p1ahtxn: { base: 'Pmxwcapmocha1', qtd: 2 } };
+function ligacoes() { const b = db.extras && db.extras.baseEstoque; return b && typeof b === 'object' ? b : BASE_ESTOQUE_INICIAL; }
+function ligacaoDe(id) { const l = ligacoes()[id]; if (!l) return null; const base = db.produtos.find(x => x.id === l.base && x.id !== id && !x.inativo), qtd = Number(l.qtd) || 0; return base && qtd > 0 ? { base, qtd } : null; }
+function ehBase(p) { return !!p && Object.keys(ligacoes()).some(k => ligacaoDe(k) && ligacaoDe(k).base.id === p.id); }
+function soEstoque(p) { return ehBase(p) && !(Number(p.preco) > 0); }   // a cápsula em si não se vende: só guarda o estoque
+function atualizarDerivados() { (db.produtos || []).forEach(p => { const l = ligacaoDe(p.id); if (l) p.estoque = Math.max(0, Math.floor((Number(l.base.estoque) || 0) / l.qtd)); }); }
+function usoDaBase(itens) {   // { idDaBase: quantidade usada } para uma lista de itens vendidos
+  const m = {}; (itens || []).forEach(i => { const l = ligacaoDe(i.id); if (l) m[l.base.id] = r3((m[l.base.id] || 0) + i.qtd * l.qtd); }); return m;
+}
+function moverBase(uso, sinal, motivo, ref) {   // venda (-1) ou estorno (+1): mexe só no estoque da base
+  Object.keys(uso || {}).forEach(id => { const b = db.produtos.find(x => x.id === id); if (!b) return; const d = r3(sinal * uso[id]);
+    b.estoque = kg3(Math.max(0, (Number(b.estoque) || 0) + d)); b.atualizado = new Date().toISOString(); movEstoque(b, d, motivo, '', 'MB' + ref + b.id); });
+  atualizarDerivados();
+}
+function faltaNaBase(p, add) {   // considera tudo que já está no carrinho e usa a mesma base
+  const l = ligacaoDe(p.id); if (!l) return false;
+  const usado = carrinho.reduce((s, i) => { const li = ligacaoDe(i.id); return s + (li && li.base.id === l.base.id ? i.qtd * li.qtd : 0); }, 0);
+  return usado + add * l.qtd > (Number(l.base.estoque) || 0);
+}
+function paraBase(m) { const o = Object.assign({}, m); Object.keys(m).forEach(id => { const l = ligacaoDe(id); if (l) { o[l.base.id] = (o[l.base.id] || 0) + m[id] * l.qtd; delete o[id]; } }); return o; }
+function produtosAVenda() { return produtosAtivos().filter(p => !soEstoque(p)); }
 
 function acharPorCodigo(codigo) {
   const p = produtosAtivos().find(x => x.codigo === codigo);
@@ -3602,7 +3636,7 @@ function adicionarPorCodigo(codigo) {
 }
 
 function renderAtalhos() {
-  const lista = produtosAtivos().filter(p => p.atalho).sort((a, b) => a.nome.localeCompare(b.nome));
+  const lista = produtosAVenda().filter(p => p.atalho).sort((a, b) => a.nome.localeCompare(b.nome));
   $('boxAtalhos').style.display = lista.length ? 'block' : 'none';
   $('atalhos').innerHTML = lista.map(p => {
     const tag = promoAtiva(p) ? 'promo' : temLeve(p) ? textoLeve(p) : '';
@@ -3618,8 +3652,10 @@ function adicionarAoCarrinho(p, mult) {
   if (p.porPeso) { if (cam.ativo) fecharCamera(true); abrirPeso(p); return; }
   mult = mult || 1;
   const ex = carrinho.find(i => i.id === p.id);
-  if (!regras().venderSemEstoque && p.estoque - (ex ? ex.qtd : 0) < mult) {
-    mostrarMsg('msgCaixa', `Estoque do sistema zerado para "${p.nome}". Se o produto está na mão, ajuste o estoque em Produtos.`, false);
+  if (soEstoque(p)) { mostrarMsg('msgCaixa', `"${p.nome}" é só o estoque. Venda pelo tamanho (ex.: café P ou M).`, false); return; }
+  const lg = ligacaoDe(p.id);
+  if (!regras().venderSemEstoque && (p.estoque - (ex ? ex.qtd : 0) < mult || faltaNaBase(p, mult))) {
+    mostrarMsg('msgCaixa', lg ? `Acabou "${lg.base.nome}" no sistema. Se tem na mão, dê entrada nela em Produtos.` : `Estoque do sistema zerado para "${p.nome}". Se o produto está na mão, ajuste o estoque em Produtos.`, false);
     return;
   }
   if (ex) ex.qtd += mult;
@@ -3632,7 +3668,7 @@ function alterarQtd(id, d) {
   const i = carrinho.find(x => x.id === id); if (!i) return;
   const p = db.produtos.find(x => x.id === id);
   if (i.porPeso && d > -i.qtd) { if (p) abrirPeso(p); return; }
-  if (d > 0 && p && i.qtd + 1 > p.estoque && !regras().venderSemEstoque) { mostrarMsg('msgCaixa', 'Sem estoque suficiente no sistema.', false); return; }
+  if (d > 0 && p && (i.qtd + 1 > p.estoque || faltaNaBase(p, 1)) && !regras().venderSemEstoque) { mostrarMsg('msgCaixa', 'Sem estoque suficiente no sistema.', false); return; }
   i.qtd += d;
   if (i.qtd <= 0) carrinho = carrinho.filter(x => x.id !== id);
   renderCarrinho();
@@ -3844,6 +3880,8 @@ function concluirVenda() {
     // mandar o cadastro inteiro regravava na planilha o preço/nome/custo antigos deste aparelho.
     if (p) { p.estoque = kg3(Math.max(0, p.estoque - i.qtd)); p.atualizado = new Date().toISOString(); }
   });
+  const usoBase = usoDaBase(venda.itens);
+  if (Object.keys(usoBase).length) { venda.usoBase = usoBase; moverBase(usoBase, -1, 'Venda ' + venda.id, venda.id); }
   db.vendas.push(venda);
   enfileirar('venda', venda);
   if (pa.cliente) lancarFiado({ clienteId: pa.cliente.id, cliente: pa.cliente.nome, telefone: pa.cliente.telefone || '', tipo: 'compra', valor: partes.find(x => x.forma === 'Fiado').valor, vendaId: venda.id });
@@ -4134,14 +4172,19 @@ function salvarProduto() {
   if (db.produtos.find(p => p.id !== editId && !p.inativo && p.codigoCaixa === codigo)) { mostrarMsg('msgProduto', 'Esse código já é o da caixa fechada de outro produto.', false); return; }
   if (!codigo || !nome || isNaN(preco)) { mostrarMsg('msgProduto', 'Preencha ao menos código, nome e preço.', false); return; }
   if (db.produtos.find(p => p.codigo === codigo && p.id !== editId && !p.inativo)) { mostrarMsg('msgProduto', 'Já existe um produto ativo com esse código.', false); return; }
+  const baseId = $('pBase') ? $('pBase').value : '', baseQtd = parseInt($('pBaseQtd') ? $('pBaseQtd').value : '', 10) || 0;
+  if (baseId && (baseId === editId || !(baseQtd > 0) || ligacaoDe(baseId))) { mostrarMsg('msgProduto', 'Para tirar do estoque de outro item, escolha a base (que não pode ser ela mesma um tamanho) e quanto usa (1 ou mais).', false); return; }
   let p;
   const extras = { atalho, promoPreco, promoAte: promoPreco ? promoAte : '', leveQtd: porPeso ? '' : leveQtd, levePreco: porPeso ? '' : levePreco, porPeso, ocultar: $('pOcultar').checked };
   let difEstoque = 0;
   if (editId) { p = db.produtos.find(x => x.id === editId); difEstoque = r3(estoque - (Number(p.estoque) || 0)); Object.assign(p, { codigo, nome, preco, custo, estoque, minimo, categoria, validade, fornecedor, codigoCaixa, unidadesCaixa }, extras); }
   else { p = Object.assign({ id: novoId('P'), codigo, nome, preco, custo, estoque, minimo, categoria, validade, fornecedor, codigoCaixa, unidadesCaixa, inativo: false }, extras); db.produtos.push(p); }
   p.atualizado = new Date().toISOString();
+  const ligAntes = ligacoes()[p.id], ligNova = baseId ? { base: baseId, qtd: baseQtd } : null;
+  if (JSON.stringify(ligAntes || null) !== JSON.stringify(ligNova)) { const m = Object.assign({}, ligacoes()); if (ligNova) m[p.id] = ligNova; else delete m[p.id]; setExtra('baseEstoque', m); }
+  if (ligAntes || ligNova) difEstoque = 0;   // tamanho ligado: o estoque é o da base, não mexe no da planilha
   if (editId) { enfileirar('produto', Object.assign({}, p, { semEstoque: true })); if (difEstoque) movEstoque(p, difEstoque, 'Ajuste manual no cadastro', ''); }
-  else enfileirar('produto', p);
+  else enfileirar('produto', ligNova ? Object.assign({}, p, { estoque: 0 }) : p);
   salvarDB();
   limparFormProduto(); renderProdutos();
   mostrarMsg('msgProduto', 'Produto salvo!', true);
@@ -4216,6 +4259,7 @@ async function editarProduto(id) {
   $('pCodigoCaixa').value = p.codigoCaixa || ''; $('pUnidadesCaixa').value = p.unidadesCaixa || '';
   $('pAtalho').checked = !!p.atalho; $('pPromoPreco').value = p.promoPreco || ''; $('pPromoAte').value = p.promoAte || '';
   $('pLeveQtd').value = p.leveQtd || ''; $('pLevePreco').value = p.levePreco || ''; $('pPorPeso').checked = !!p.porPeso; $('pOcultar').checked = !!p.ocultar;
+  preencherBaseForm(p);
   mostrarMargemForm();
   $('tituloFormProduto').textContent = 'Editando: ' + p.nome;
   if ($('cardFormProduto')) { $('cardFormProduto').open = true; $('cardFormProduto').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -4234,6 +4278,21 @@ function limparFormProduto() {
   $('pAtalho').checked = false; $('pPorPeso').checked = false; $('pOcultar').checked = false; $('avisoMargem').innerHTML = '';
   $('pMinimo').value = 5;
   $('tituloFormProduto').textContent = '➕ Cadastrar produto';
+  preencherBaseForm(null);
+}
+function preencherBaseForm(p) {
+  if (!$('pBase')) return;
+  const l = p ? ligacoes()[p.id] : null;
+  $('pBase').innerHTML = '<option value="">ninguém (estoque próprio)</option>' + produtosAtivos().filter(x => (!p || x.id !== p.id) && !ligacaoDe(x.id)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+    .map(x => `<option value="${x.id}"${l && l.base === x.id ? ' selected' : ''}>${esc(x.nome)}</option>`).join('');
+  $('pBaseQtd').value = l ? l.qtd : '';
+  if ($('blocoBase')) $('blocoBase').open = !!l;
+  mudouBaseForm();
+}
+function mudouBaseForm() {
+  const lig = !!($('pBase') && $('pBase').value);
+  $('pEstoque').disabled = lig; $('pEstoque').title = lig ? 'Calculado pelo estoque da base' : '';
+  if (lig && !$('pBaseQtd').value) $('pBaseQtd').value = 1;
 }
 function diasAte(dataStr) { if (!dataStr) return null; return Math.ceil((new Date(dataStr + 'T00:00:00') - new Date().setHours(0, 0, 0, 0)) / 86400000); }
 
@@ -4243,16 +4302,18 @@ function renderProdutos() {
   if ($('filtroCategoria')) $('filtroCategoria').innerHTML = '<option value="">Todas as categorias</option>' + cats.map(c => `<option${c === fc ? ' selected' : ''}>${esc(c)}</option>`).join('');
   const lista = produtosAtivos().filter(p => (p.nome.toLowerCase().includes(f) || String(p.codigo).includes(f))
       && (!fc || (p.categoria || 'Sem categoria') === fc)
-      && (!fs || (fs === 'repor' ? p.estoque <= (Number(p.minimo) || 0) : fs === 'sem-custo' ? !(Number(p.custo) > 0) : !!p.atalho)))
+      && (!fs || (fs === 'repor' ? !ligacaoDe(p.id) && p.estoque <= (Number(p.minimo) || 0) : fs === 'sem-custo' ? !(Number(p.custo) > 0) : !!p.atalho)))
     .sort((a, b) => (a.categoria || '').localeCompare(b.categoria || '', 'pt-BR') || a.nome.localeCompare(b.nome));
   $('tabelaProdutos').innerHTML = lista.map(p => {
     const d = diasAte(validadeDe(p));
-    let st = p.estoque <= p.minimo ? '<span class="badge baixo">Repor</span>' : '<span class="badge ok">OK</span>';
+    const lgL = ligacaoDe(p.id);
+    let st = lgL ? `<span class="badge ok" title="O estoque deste item é o da base">usa ${lgL.qtd} de ${esc(nomeCurto(lgL.base))}</span>` : p.estoque <= p.minimo ? '<span class="badge baixo">Repor</span>' : '<span class="badge ok">OK</span>';
+    if (soEstoque(p)) st += ' <span class="tag-promo" style="background:#EEE;color:#555;">só estoque</span>';
     if (d !== null && d <= 15 && p.estoque > 0) st += ` <span class="badge vence">${d < 0 ? 'Vencido' : 'Vence em ' + d + 'd'}</span>`;
     const m = p.preco > 0 ? Math.round((p.preco - (p.custo || 0)) / p.preco * 100) : 0;
     const extra = (p.atalho ? ' <span class="tag-promo" style="background:#EDE4F7;color:#5B2A6E;">⚡ botão</span>' : '') + (promoAtiva(p) ? ` <span class="tag-promo">promo ${brl(p.promoPreco)}</span>` : '') + (temLeve(p) ? ` <span class="tag-promo">${esc(textoLeve(p))}</span>` : '');
     const cod = /^SC\d{6}$/.test(p.codigo) ? `<span class="ajuda" title="Código provisório. Edite e passe o leitor no campo código, se o produto tiver código de barras.">${esc(p.codigo)} · provisório</span>` : esc(p.codigo);
-    return `<tr><td>${cod}</td><td>${esc(p.nome)}${extra}${textoLotes(p) ? `<div class="ajuda" style="font-size:11px;">lotes: ${esc(textoLotes(p))}</div>` : ''}</td><td>${brl(p.preco)}</td><td${p.custo > 0 && m < MARGEM_MINIMA ? ' class="margem-baixa" title="Margem abaixo de ' + MARGEM_MINIMA + '%"' : ''}>${m}%${p.custo > 0 && m < MARGEM_MINIMA ? ' ⚠️' : ''}</td><td>${String(kg3(p.estoque)).replace('.', ',')}${p.porPeso ? ' kg' : ''}</td><td>${st}</td>
+    return `<tr><td>${cod}</td><td>${esc(p.nome)}${extra}${textoLotes(p) ? `<div class="ajuda" style="font-size:11px;">lotes: ${esc(textoLotes(p))}</div>` : ''}</td><td>${soEstoque(p) ? '<span class="ajuda">não vende</span>' : brl(p.preco)}</td>${soEstoque(p) ? '<td class="ajuda">—</td>' : `<td${p.custo > 0 && m < MARGEM_MINIMA ? ' class="margem-baixa" title="Margem abaixo de ' + MARGEM_MINIMA + '%"' : ''}>${m}%${p.custo > 0 && m < MARGEM_MINIMA ? ' ⚠️' : ''}</td>`}<td>${lgL ? '<span class="ajuda" title="Calculado pela base">dá ' + p.estoque + '</span>' : String(kg3(p.estoque)).replace('.', ',') + (p.porPeso ? ' kg' : '')}</td><td>${st}</td>
       <td><button class="acao secundario" style="padding:5px 10px;" onclick="editarProduto('${p.id}')">Editar</button>
       <button class="perigo" title="Tirar do catálogo" onclick="desativarProduto('${p.id}')">✕</button></td></tr>`;
   }).join('');
@@ -4320,8 +4381,9 @@ function confirmarEstorno() {
   const motivo = $('estornoMotivo').value.trim();
   if (!motivo) { alert('Escreva o motivo.'); return; }
   v.status = 'ESTORNADA'; v.estornadaEm = new Date().toISOString(); v.motivoEstorno = motivo;
-  v.itens.forEach(i => { const p = db.produtos.find(x => x.id === i.id); if (p) { p.estoque += i.qtd; p.atualizado = v.estornadaEm; if (!v.baixaServidor) enfileirar('produto', p); } });   // com baixaServidor o estorno devolve o estoque na planilha; não regrava o cadastro
-  enfileirar('estorno', Object.assign({ id: v.id, data: v.estornadaEm, motivo }, v.baixaServidor ? { baixaServidor: true, itens: v.itens.map(i => ({ id: i.id, qtd: i.qtd })) } : {}));
+  v.itens.forEach(i => { const p = db.produtos.find(x => x.id === i.id); if (p && !(v.usoBase && ligacaoDe(p.id))) { p.estoque += i.qtd; p.atualizado = v.estornadaEm; if (!v.baixaServidor) enfileirar('produto', p); } });
+  if (v.usoBase) moverBase(v.usoBase, +1, 'Estorno ' + v.id, 'E' + v.id);   // com baixaServidor o estorno devolve o estoque na planilha; não regrava o cadastro
+  enfileirar('estorno', Object.assign({ id: v.id, data: v.estornadaEm, motivo }, v.baixaServidor ? { baixaServidor: true, itens: v.itens.filter(i => !(v.usoBase && ligacaoDe(i.id))).map(i => ({ id: i.id, qtd: i.qtd })) } : {}));
   { const pt = pontosDaVenda(v.id); Object.keys(pt).forEach(cid => { if (pt[cid].valor > 0) lancarFiado({ clienteId: cid, cliente: pt[cid].nome, tipo: 'pontos', valor: -pt[cid].valor, vendaId: v.id, obs: 'estorno' }); }); }
   db.fiado.filter(f => f.vendaId === v.id && f.tipo === 'resgate' && f.valor > 0).forEach(f => lancarFiado({ clienteId: f.clienteId, cliente: f.cliente, tipo: 'resgate', valor: -f.valor, vendaId: v.id, obs: 'estorno' }));
   if (v.cliente) { const pf = partesDe(v).find(x => x.forma === 'Fiado'); if (pf) lancarFiado({ clienteId: v.cliente.id, cliente: v.cliente.nome, tipo: 'estorno', valor: pf.valor, vendaId: v.id }); }
@@ -4942,7 +5004,7 @@ function focarLeitor() { if (!ehCelular()) { try { $('inputCodigo').focus(); } c
 let vitrineCat = 'Todos';
 function renderVitrine() {
   if (!$('vitrine')) return;
-  const todos = produtosAtivos(), busca = $('vitrineBusca').value.trim(), q = cfNorm(busca);
+  const todos = produtosAVenda(), busca = $('vitrineBusca').value.trim(), q = cfNorm(busca);
   const cats = ['Todos'].concat([...new Set(todos.map(p => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')));
   if (!cats.includes(vitrineCat)) vitrineCat = 'Todos';
   const stV = $('vitrine').scrollTop, stC = $('vitrineCats').scrollLeft;
@@ -4950,7 +5012,7 @@ function renderVitrine() {
   const lista = todos.filter(p => (vitrineCat === 'Todos' || p.categoria === vitrineCat) && (!q || cfNorm(p.nome).includes(q) || String(p.codigo).includes(busca) || cfNorm(p.categoria).includes(q)))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   $('vitrine').innerHTML = lista.slice(0, 150).map(p => {
-    const it = carrinho.find(i => i.id === p.id), sem = !(p.estoque > (it ? it.qtd : 0)) && !regras().venderSemEstoque;
+    const it = carrinho.find(i => i.id === p.id), sem = (!(p.estoque > (it ? it.qtd : 0)) || faltaNaBase(p, 1)) && !regras().venderSemEstoque;
     return `<button type="button" class="vtile${sem ? ' sem' : ''}${it ? ' no-carrinho' : ''}" data-id="${esc(p.id)}">${it ? `<span class="vq">${fmtQtd(it)}</span>` : ''}<b>${esc(p.nome)}</b>` +
       `<span><span class="vp">${brl(precoUnit(p))}${p.porPeso ? '/kg' : ''}</span>${promoAtiva(p) ? ' <span class="tag-promo">promo</span>' : ''}${temLeve(p) ? ` <span class="tag-promo">${esc(textoLeve(p))}</span>` : ''}<br><span class="ve">${p.estoque > 0 ? String(kg3(p.estoque)).replace('.', ',') + (p.porPeso ? ' kg' : '') + ' em estoque' : 'sem estoque'}</span></span></button>`;
   }).join('');
@@ -5226,7 +5288,7 @@ async function puxarCatalogo(forcar) {
   if (!r.ok) { if (/desconhecida/i.test(r.erro || '')) { db.config.servidorAntigo = true; salvarDB(); } throw new Error(r.erro || 'falha ao buscar o catálogo'); }
   db.config.servidorAntigo = false;
   const c = r.catalogo || {}, pend = new Set();
-  db.fila.forEach(e => { if (e.tipo === 'produto' && e.dados) pend.add(e.dados.id); if (e.tipo === 'perda' && e.dados) pend.add(e.dados.idProduto); if ((e.tipo === 'venda' || e.tipo === 'estorno') && e.dados && Array.isArray(e.dados.itens)) e.dados.itens.forEach(i => pend.add(i.id)); });   // venda ainda não enviada: não traz o estoque velho da planilha por cima
+  db.fila.forEach(e => { if (e.tipo === 'produto' && e.dados) pend.add(e.dados.id); if ((e.tipo === 'perda' || e.tipo === 'estoque') && e.dados) pend.add(e.dados.idProduto); if ((e.tipo === 'venda' || e.tipo === 'estorno') && e.dados && Array.isArray(e.dados.itens)) e.dados.itens.forEach(i => pend.add(i.id)); });   // venda ainda não enviada: não traz o estoque velho da planilha por cima
   const noServidor = new Set((c.produtos || []).map(p => p.id));
   const vendidos = new Set(); db.vendas.forEach(v => v.itens.forEach(i => vendidos.add(i.id)));
   let mudou = 0;
@@ -5465,8 +5527,9 @@ function renderPromos() {
 
 // ── perdas ──
 async function registrarPerda() {
-  const p = produtoPorNome($('pdProduto').value), qtd = parseInt($('pdQtd').value, 10) || 0, motivo = $('pdMotivo').value;
+  let p = produtoPorNome($('pdProduto').value), qtd = parseInt($('pdQtd').value, 10) || 0; const motivo = $('pdMotivo').value;
   if (!p) { mostrarMsg('pdMsg', 'Produto não encontrado. Use o código ou o nome exato.', false); return; }
+  const lgP = ligacaoDe(p.id); if (lgP) { qtd = qtd * lgP.qtd; p = lgP.base; }   // perdeu um café M: saem 2 cápsulas
   if (!(qtd > 0)) { mostrarMsg('pdMsg', 'Informe a quantidade.', false); return; }
   if (qtd > p.estoque && !confirm(`O sistema tem só ${p.estoque} de "${p.nome}". Registrar ${qtd} assim mesmo (o estoque vai a zero)?`)) return;
   if (!(await exigirPin('registrar perda de ' + p.nome))) return;
@@ -5484,6 +5547,7 @@ function invEstado() { return db.inventario = db.inventario || { itens: {} }; }
 function abrirInventario() { renderInventario(); abrirModal('modalInventario'); setTimeout(() => { if (!ehCelular()) $('invCodigo').focus(); }, 80); }
 function invContar(t, n) {
   const p = produtoPorNome(t); if (!p) { mostrarMsg('invMsg', `"${t}" não está cadastrado.`, false); return null; }
+  const lgI = ligacaoDe(p.id); if (lgI) { mostrarMsg('invMsg', `"${p.nome}" sai do estoque de "${lgI.base.nome}". Conte ela.`, false); return null; }
   const e = invEstado(); e.itens[p.id] = Math.max(0, (e.itens[p.id] || 0) + (n == null ? 1 : n)); salvarDB(); renderInventario();
   $('invMsg').className = 'msg'; return p;
 }
@@ -5520,8 +5584,8 @@ function vendidoNoPeriodo(dias) {
   return m;
 }
 function listaCompras() {
-  const g = vendidoNoPeriodo(14), g7 = vendidoNoPeriodo(7);
-  return produtosAtivos().filter(p => p.estoque <= (Number(p.minimo) || 0) || (g[p.id] || 0) > p.estoque).map(p => {
+  const g = paraBase(vendidoNoPeriodo(14)), g7 = paraBase(vendidoNoPeriodo(7));
+  return produtosAtivos().filter(p => !ligacaoDe(p.id)).filter(p => p.estoque <= (Number(p.minimo) || 0) || (g[p.id] || 0) > p.estoque).map(p => {
     let q = Math.max((Number(p.minimo) || 0) * 2 - p.estoque, (g[p.id] || 0) - p.estoque, 1);
     const cx = Number(p.unidadesCaixa) || 0, caixas = cx > 1 ? Math.ceil(q / cx) : 0; if (caixas) q = caixas * cx;
     const porDia = (g[p.id] || 0) / 14, dura = porDia > 0 ? Math.floor(p.estoque / porDia) : null;
@@ -5554,7 +5618,7 @@ function renderPainelDia() {
   const formas = {}; vh.forEach(v => partesDe(v).forEach(x => { const k = /Cart/.test(x.forma) ? 'Cartão' : x.forma; formas[k] = (formas[k] || 0) + x.valor; }));
   const horas = {}; vh.forEach(v => { const h = new Date(v.data).getHours(); horas[h] = (horas[h] || 0) + v.total; });
   const pico = Object.keys(horas).sort((a, b) => horas[b] - horas[a])[0];
-  const repor = produtosAtivos().filter(p => p.estoque <= (Number(p.minimo) || 0)).length, vence = produtosAtivos().filter(p => { const d = diasAte(validadeDe(p)); return d !== null && d <= 15 && p.estoque > 0; }).length;
+  const repor = listaCompras().length, vence = produtosAtivos().filter(p => { const d = diasAte(validadeDe(p)); return d !== null && d <= 15 && p.estoque > 0; }).length;
   const fiado = clientesFiado().reduce((s, c) => s + Math.max(c.saldo, 0), 0);
   $('tilesHoje').innerHTML = [['Vendas hoje', vh.length], ['Receita', brl(rec)], ['Lucro' + (tx ? ' (já sem taxas)' : ''), brl(luc)], ['Para repor', repor]]
     .map(t => `<div class="tile"><div class="label">${t[0]}</div><div class="valor">${t[1]}</div></div>`).join('');
