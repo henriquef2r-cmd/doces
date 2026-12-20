@@ -129,6 +129,12 @@
   .vcats{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;-webkit-overflow-scrolling:touch;}
   .vcat{flex:0 0 auto;border:1px solid var(--borda);background:#fff;border-radius:20px;padding:6px 12px;font-size:12.5px;font-weight:600;color:#555;cursor:pointer;}
   .vcat.on{background:var(--azul);color:#fff;border-color:var(--azul);}
+  .menu-mais{position:relative;}
+  .menu-mais>summary{list-style:none;display:inline-block;}
+  .menu-mais>summary::-webkit-details-marker{display:none;}
+  .menu-mais-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:#fff;border:1px solid var(--borda);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px;}
+  .menu-mais-lista button{text-align:left;}
+  .menu-mais-lista .somente-desktop{}
   #barraVenda{display:none;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--borda);padding:10px 14px;align-items:center;gap:12px;box-shadow:0 -4px 14px rgba(0,0,0,.1);}
   #barraVenda .bv-info{flex:1;display:flex;flex-direction:column;font-size:12px;color:#777;cursor:pointer;}
   #barraVenda .bv-info b{font-size:22px;color:var(--azul);}
@@ -237,14 +243,19 @@
     <div id="areaCaixaAberto">
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div class="ajuda" id="infoCaixa"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="acao secundario somente-desktop" id="btnDividirTela" onclick="alternarTelaDividida()">🖥️ Dividir tela</button>
-          <button class="acao secundario somente-desktop" onclick="abrirVisorNovaJanela()">🪟 Visor em nova janela</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
           <button class="acao secundario" id="btnComandas" onclick="abrirComandas()">🧾 Comandas</button>
-          <button class="acao secundario" onclick="abrirEncomendas()">🎂 Receber encomenda</button>
-          <button class="acao secundario" onclick="abrirModal('modalReforco')">➕ Pôr troco</button>
-          <button class="acao secundario" onclick="abrirModal('modalSangria')">💸 Sangria</button>
-          <button class="acao secundario" onclick="prepararFechamento()">🔒 Fechar caixa</button>
+          <button class="acao secundario" onclick="abrirFecharDia()">🔒 Fechar o dia</button>
+          <details class="menu-mais"><summary class="acao secundario">⋯ Mais</summary>
+            <div class="menu-mais-lista">
+              <button class="acao secundario" onclick="abrirModal('modalReforco')">➕ Pôr troco na gaveta</button>
+              <button class="acao secundario" onclick="abrirModal('modalSangria')">💸 Tirar dinheiro (sangria)</button>
+              <button class="acao secundario" onclick="abrirEncomendas()">🎂 Receber encomenda</button>
+              <button class="acao secundario" onclick="prepararFechamento()">🔒 Fechar só este celular</button>
+              <button class="acao secundario somente-desktop" id="btnDividirTela" onclick="alternarTelaDividida()">🖥️ Dividir tela</button>
+              <button class="acao secundario somente-desktop" onclick="abrirVisorNovaJanela()">🪟 Visor em nova janela</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -308,13 +319,30 @@
 
   <!-- ===================== PRODUTOS ===================== -->
   <div class="painel" id="painel-produtos">
+    <details class="card dobra" id="cardCompras" open>
+      <summary><h2>🛒 O que está acabando <span class="ajuda" id="lcResumo" style="font-weight:400;"></span></h2></summary>
+      <p class="ajuda" style="margin:8px 0;">Produtos no mínimo ou que vão acabar antes de 2 semanas pelo ritmo de venda. "Dura" é quantos dias o estoque aguenta no ritmo dos últimos 14 dias. A quantidade para comprar cobre 14 dias e, com caixa fechada, arredonda para caixas.</p>
+      <table><thead><tr><th>Produto</th><th>Estoque</th><th>Vendeu (7 dias)</th><th>Dura</th><th>Comprar</th><th>Custo</th></tr></thead><tbody id="tabelaCompras"></tbody></table>
+      <div id="lcBotoes" style="display:none;gap:8px;margin-top:10px;flex-wrap:wrap;"><button class="acao" onclick="enviarListaCompras(true)">Enviar no WhatsApp</button><button class="acao secundario" onclick="enviarListaCompras(false)">Copiar</button></div>
+      <div id="lcMsg" class="msg" style="margin-top:8px;"></div>
+    </details>
     <div class="card" id="cardCodigosPend" style="display:none;background:#FFF8EC;border:1px solid #F1D9A8;">
-      <h2>🔖 <span id="cpCont">0</span> produto(s) sem código de barras de verdade</h2>
-      <p class="ajuda" style="margin-bottom:10px;">O <b>código de barras</b> é o número impresso embaixo das barrinhas da embalagem. Quando você cadastra o código de um produto, basta passar a pistola ou a câmera na venda e ele entra no carrinho sozinho. Produtos soltos (sem embalagem, como a paçoca) não têm código: venda pela vitrine ou pelo botão rápido.</p>
-      <button class="acao" onclick="abrirCodigos()">Cadastrar códigos agora</button>
+      <h2>🔖 Códigos de barras</h2>
+      <div id="cpLinhaProv" style="display:none;margin:6px 0;"><span class="ajuda"><b id="cpCont">0</b> produto(s) ainda sem código de barras de verdade.</span> <button class="acao" style="padding:6px 12px;" onclick="abrirCodigos()">Cadastrar</button></div>
+      <div id="cpLinhaConf" style="display:none;margin:6px 0;"><span class="ajuda"><b id="cpContConf">0</b> produto(s) da Adrilux com código nunca conferido. Pegue cada um na prateleira e passe no leitor.</span> <button class="acao" style="padding:6px 12px;" onclick="abrirConferencia()">Conferir agora</button></div>
     </div>
     <div class="card">
-      <h2 id="tituloFormProduto">Cadastrar produto</h2>
+      <h2>📦 Produtos (<span id="contagemProdutos">0</span>) <button class="acao secundario" style="padding:5px 10px;font-size:12px;" onclick="atualizarProdutosAgora('msgCatalogo')">🔄 Atualizar da planilha</button></h2>
+      <div id="msgCatalogo" class="msg"></div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;"><input id="filtroProdutos" placeholder="Buscar por nome ou código..." style="flex:2;min-width:160px;" oninput="renderProdutos()"><select id="filtroCategoria" style="flex:1;min-width:140px;width:auto;" onchange="renderProdutos()"><option value="">Todas as categorias</option></select><select id="filtroSituacao" style="flex:1;min-width:140px;width:auto;" onchange="renderProdutos()"><option value="">Todos</option><option value="repor">Para repor</option><option value="sem-custo">Sem custo</option><option value="botao">Com botão rápido</option></select></div>
+      <table>
+        <thead><tr><th>Código</th><th>Nome</th><th>Preço</th><th>Margem</th><th>Estoque</th><th>Status</th><th></th></tr></thead>
+        <tbody id="tabelaProdutos"></tbody>
+      </table>
+      <div id="produtosVazio" class="vazio">Nenhum produto cadastrado ainda.</div>
+    </div>
+    <details class="card dobra" id="cardFormProduto">
+      <summary><h2 id="tituloFormProduto">Cadastrar produto</h2></summary>
       <input type="hidden" id="produtoEditandoId">
       <div class="grid4">
         <div class="campo"><label>Código de barras / QR</label><div style="display:flex;gap:6px;"><input id="pCodigo" placeholder="passe a pistola, use a câmera ou deixe vazio"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pCodigo')" title="Ler com a câmera">📷</button></div></div>
@@ -355,10 +383,9 @@
         <button class="acao secundario" onclick="limparFormProduto()">Limpar</button>
       </div>
       <div id="msgProduto" class="msg" style="margin-top:10px;"></div>
-    </div>
-
-    <div class="card">
-      <h2>📥 Entrada de mercadorias / importar nota fiscal</h2>
+    </details>
+    <details class="card dobra">
+      <summary><h2>📥 Entrada de mercadorias e notas</h2></summary>
       <p class="ajuda" style="margin-bottom:8px;">Chegou compra do atacado? Passe o código do produto e informe as unidades, ou passe o código da <b>caixa fechada</b> e informe quantas caixas (o sistema multiplica). Se quiser, atualize o custo unitário e a validade.</p>
       <div class="grid4">
         <div class="campo"><label>Código (produto ou caixa) ou nome exato</label><div style="display:flex;gap:6px;"><input id="eCodigo" list="listaNomesProdutos" oninput="rotuloEntrada()"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('eCodigo')" title="Ler com a câmera">📷</button></div><datalist id="listaNomesProdutos"></datalist></div>
@@ -374,26 +401,21 @@
       </div>
       <p class="ajuda" style="margin-top:6px;">Importe XML de NF-e, PDF, foto ou JSON. A leitura é preparada para conferência; nada altera o estoque antes da confirmação.</p>
       <div id="msgEntrada" class="msg" style="margin-top:10px;"></div>
-    </div>
-
-    <details class="card dobra" id="cardCompras">
-      <summary><h2>🛒 Lista de compras <span class="ajuda" id="lcResumo" style="font-weight:400;"></span></h2></summary>
-      <p class="ajuda" style="margin:8px 0;">Produtos no mínimo ou vendendo mais do que há em estoque. A quantidade cobre o que vendeu em 14 dias e, se o produto tem caixa fechada, arredonda para caixas.</p>
-      <table><thead><tr><th>Produto</th><th>Estoque</th><th>Vendeu em 14 dias</th><th>Comprar</th><th>Custo</th></tr></thead><tbody id="tabelaCompras"></tbody></table>
-      <div id="lcBotoes" style="display:none;gap:8px;margin-top:10px;flex-wrap:wrap;"><button class="acao" onclick="enviarListaCompras(true)">Enviar no WhatsApp</button><button class="acao secundario" onclick="enviarListaCompras(false)">Copiar</button></div>
-      <div id="lcMsg" class="msg" style="margin-top:8px;"></div>
     </details>
-
-    <details class="card dobra" id="cardCombosSug" open>
-      <summary><h2>✨ Combos sugeridos pelo sistema</h2></summary>
-      <p class="ajuda" style="margin:8px 0;">O sistema olha custo, preço e estoque de cada produto e propõe "leve N por R$ X" e combos de produtos diferentes, sempre com preço redondo e margem de pelo menos 30%. Você muda o preço se quiser (a margem recalcula) e toca em <b>Aprovar</b>: o desconto passa a valer no caixa de todos os aparelhos. Quanto mais vendas o sistema tiver, mais ele prioriza o que vende.</p>
-      <table><tbody id="listaCombosSug"></tbody></table>
-      <div id="csVazio" class="vazio">Nenhuma sugestão agora. Cadastre custo e preço dos produtos com estoque para o sistema calcular.</div>
-      <button class="acao secundario" style="margin-top:8px;padding:5px 10px;font-size:12px;" onclick="restaurarCombosIgnorados()">Mostrar de novo as que ignorei</button>
-    </details>
-
     <details class="card dobra">
-      <summary><h2>🎁 Combos e promoções com horário</h2></summary>
+      <summary><h2>🗑️ Perdas e contagem de estoque</h2></summary>
+      <div style="margin:10px 0;"><button class="acao" onclick="abrirInventario()">📋 Contar estoque (inventário)</button></div>
+      <h3 style="margin:14px 0 6px;">Registrar perda</h3>
+      <div class="grid4">
+        <div class="campo"><label>Produto (código ou nome)</label><div style="display:flex;gap:6px;"><input id="pdProduto" list="listaNomesProdutos"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pdProduto')">📷</button></div></div>
+        <div class="campo"><label>Quantidade</label><input id="pdQtd" type="number" step="1" inputmode="numeric"></div>
+        <div class="campo"><label>Motivo</label><select id="pdMotivo"><option>Vencido</option><option>Quebra / dano</option><option>Consumo próprio</option><option>Brinde / degustação</option><option>Furto</option><option>Outro</option></select></div>
+        <div class="campo" style="display:flex;align-items:flex-end;"><button class="acao" onclick="registrarPerda()">Registrar perda</button></div>
+      </div>
+      <div id="pdMsg" class="msg"></div>
+    </details>
+    <details class="card dobra">
+      <summary><h2>🎁 Combos e promoções</h2></summary>
       <datalist id="cbNomes"></datalist>
       <h3 style="margin:10px 0 6px;">Combo: produtos juntos por um preço</h3>
       <div class="grid4">
@@ -420,74 +442,40 @@
       <p class="ajuda" style="margin-top:6px;">O preço com desconto é arredondado para baixo de 5 em 5 centavos e nunca fica abaixo do custo do produto.</p>
       <div id="hrMsg" class="msg" style="margin-top:8px;"></div>
       <table style="margin-top:8px;"><tbody id="listaHorarios"></tbody></table>
+      <details class="dobra" id="cardCombosSug" style="margin-top:14px;">
+        <summary><h3 style="display:inline;">✨ Combos sugeridos pelo sistema</h3></summary>
+        <p class="ajuda" style="margin:8px 0;">O sistema olha custo, preço e estoque de cada produto e propõe "leve N por R$ X" e combos de produtos diferentes, sempre com preço redondo e margem de pelo menos 30%. Você muda o preço se quiser (a margem recalcula) e toca em <b>Aprovar</b>: o desconto passa a valer no caixa de todos os aparelhos. Quanto mais vendas o sistema tiver, mais ele prioriza o que vende.</p>
+        <table><tbody id="listaCombosSug"></tbody></table>
+        <div id="csVazio" class="vazio">Nenhuma sugestão agora. Cadastre custo e preço dos produtos com estoque para o sistema calcular.</div>
+        <button class="acao secundario" style="margin-top:8px;padding:5px 10px;font-size:12px;" onclick="restaurarCombosIgnorados()">Mostrar de novo as que ignorei</button>
+      </details>
     </details>
-
     <details class="card dobra" id="cardVenc">
       <summary><h2>📅 Vencimentos por lote</h2></summary>
       <p class="ajuda" style="margin:8px 0;">Ao dar entrada informando a <b>validade</b>, o sistema guarda cada lote. As vendas e perdas tiram primeiro do lote que vence antes. Aqui aparecem os lotes que vencem nos próximos 90 dias.</p>
       <table><thead><tr><th>Produto</th><th>Unidades</th><th>Validade</th><th>Faltam</th></tr></thead><tbody id="listaVencimentos"></tbody></table>
       <div id="vencVazio" class="vazio">Nenhum lote vencendo nos próximos 90 dias.</div>
     </details>
-
     <details class="card dobra">
-      <summary><h2>🏷️ Etiquetas de preço e cartazes</h2></summary>
+      <summary><h2>🏷️ Etiquetas e cartazes</h2></summary>
       <p class="ajuda" style="margin:8px 0;">Etiquetas pequenas para a prateleira (várias por folha) ou cartaz grande de oferta (uma folha por produto). Usa a impressora comum do computador ou do celular.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><select id="etQuais" style="width:auto;flex:1;min-width:200px;"><option value="promo">Só produtos em promoção ou "leve X"</option><option value="filtro">Os que estão no filtro do catálogo abaixo</option><option value="todos">Todos os produtos</option></select>
       <button class="acao" onclick="imprimirEtiquetas(false)">Imprimir etiquetas</button><button class="acao secundario" onclick="imprimirEtiquetas(true)">Imprimir cartazes</button></div>
       <div id="etMsg" class="msg" style="margin-top:8px;"></div>
     </details>
-
-    <details class="card dobra">
-      <summary><h2>📋 Contagem de estoque e perdas</h2></summary>
-      <div style="margin:10px 0;"><button class="acao" onclick="abrirInventario()">📋 Contar estoque (inventário)</button></div>
-      <h3 style="margin:14px 0 6px;">Registrar perda</h3>
-      <div class="grid4">
-        <div class="campo"><label>Produto (código ou nome)</label><div style="display:flex;gap:6px;"><input id="pdProduto" list="listaNomesProdutos"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pdProduto')">📷</button></div></div>
-        <div class="campo"><label>Quantidade</label><input id="pdQtd" type="number" step="1" inputmode="numeric"></div>
-        <div class="campo"><label>Motivo</label><select id="pdMotivo"><option>Vencido</option><option>Quebra / dano</option><option>Consumo próprio</option><option>Brinde / degustação</option><option>Furto</option><option>Outro</option></select></div>
-        <div class="campo" style="display:flex;align-items:flex-end;"><button class="acao" onclick="registrarPerda()">Registrar perda</button></div>
-      </div>
-      <div id="pdMsg" class="msg"></div>
-    </details>
-
-    <div class="card">
-      <h2>Catálogo (<span id="contagemProdutos">0</span>) <button class="acao secundario" style="padding:5px 10px;font-size:12px;" onclick="atualizarProdutosAgora('msgCatalogo')">🔄 Atualizar da planilha</button></h2>
-      <div id="msgCatalogo" class="msg"></div>
-      <input id="filtroProdutos" placeholder="Filtrar por nome, código ou categoria..." style="margin-bottom:10px;" oninput="renderProdutos()">
-      <table>
-        <thead><tr><th>Código</th><th>Nome</th><th>Preço</th><th>Margem</th><th>Estoque</th><th>Status</th><th></th></tr></thead>
-        <tbody id="tabelaProdutos"></tbody>
-      </table>
-      <div id="produtosVazio" class="vazio">Nenhum produto cadastrado ainda.</div>
-    </div>
   </div>
 
   <!-- ===================== VENDAS ===================== -->
   <div class="painel" id="painel-relatorios">
     <div class="card">
-      <h2>📊 Hoje</h2>
+      <h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">📊 Hoje <button class="acao secundario" style="padding:6px 12px;font-size:13px;" onclick="abrirFecharDia()">🔒 Fechar o dia</button></h2>
       <div class="tiles" id="tilesHoje" style="margin-bottom:8px;"></div>
       <div class="ajuda" id="hojeFormas"></div>
       <div class="ajuda" id="hojeOperadores"></div>
       <div id="hojeMeta" style="display:none;margin-top:10px;"><div style="background:#eee;border-radius:8px;height:14px;overflow:hidden;"><div id="hojeMetaBarra" style="height:100%;background:var(--verde);width:0;"></div></div><div class="ajuda" id="hojeMetaTxt" style="margin-top:4px;"></div></div>
     </div>
-    <details class="card dobra" open>
-      <summary><h2>💡 Sugestões de promoção e preço</h2></summary>
-      <p class="ajuda" style="margin:8px 0;">Calculadas com as vendas, o estoque, a validade e a margem deste PDV. Nada muda sem você tocar em aplicar.</p>
-      <table><tbody id="listaSugestoes"></tbody></table>
-      <div id="sugVazio" class="vazio">Nenhuma sugestão agora. Elas aparecem conforme as vendas e as validades entram no sistema.</div>
-    </details>
-    <details class="card dobra" id="cardMei">
-      <summary><h2>🧾 Faturamento do ano (MEI)</h2></summary>
-      <p class="ajuda" style="margin:8px 0;">Soma o balcão e as encomendas e compara com o limite anual do MEI. É um controle de apoio: confirme os valores, a classificação das receitas e os prazos (como o DAS, que costuma vencer todo dia 20) com o seu contador ou no Portal do Empreendedor.</p>
-      <div id="meiCorpo"><button class="acao" onclick="carregarMei()">Calcular agora</button></div>
-    </details>
-    <details class="card dobra" open>
-      <summary><h2>📅 Próximas datas que vendem</h2></summary>
-      <table style="margin-top:8px;"><tbody id="listaDatas"></tbody></table>
-    </details>
-    <details class="card dobra" open>
-      <summary><h2>📒 Fiado</h2></summary>
+    <details class="card dobra" id="cardFiado">
+      <summary><h2>📒 Fiado <span class="ajuda" id="fiadoTitulo" style="font-weight:400;"></span></h2></summary>
       <p class="ajuda" id="fiadoResumo" style="margin:8px 0;"></p>
       <table><thead><tr><th>Cliente</th><th>Deve</th><th>Última compra</th><th></th></tr></thead><tbody id="tabelaFiado"></tbody></table>
     </details>
@@ -496,36 +484,34 @@
         <div class="campo"><label>De</label><input id="relDe" type="date"></div>
         <div class="campo"><label>Até</label><input id="relAte" type="date"></div>
       </div>
-      <button class="acao" onclick="renderRelatorio()">Atualizar</button>
-      <span class="ajuda" style="margin-left:8px;">Relatórios completos (curva ABC, produtos parados, encomendas) ficam na planilha.</span>
+      <button class="acao" onclick="renderRelatorio()">Ver período</button>
     </div>
     <div class="tiles" id="tilesRelatorio"></div>
-    <div class="card">
-      <h2>Mais vendidos no período</h2>
+    <details class="card dobra">
+      <summary><h2>🏆 Mais vendidos no período</h2></summary>
       <table><thead><tr><th>Produto</th><th>Qtd</th><th>Receita</th><th>Lucro</th></tr></thead><tbody id="tabelaTopProdutos"></tbody></table>
-    </div>
+    </details>
     <div class="card">
-      <h2>Vendas</h2>
+      <h2>🧾 Vendas do período</h2>
       <table><thead><tr><th>Data/Hora</th><th>Itens</th><th>Pagamento</th><th>Total</th><th></th></tr></thead><tbody id="tabelaVendas"></tbody></table>
       <div id="vendasVazio" class="vazio">Nenhuma venda no período.</div>
     </div>
-    <div class="card">
-      <h2>Caixas</h2>
+    <details class="card dobra">
+      <summary><h2>💵 Caixas abertos e fechados</h2></summary>
       <table><thead><tr><th>Abertura</th><th>Fechamento</th><th>Esperado</th><th>Contado</th><th>Diferença</th></tr></thead><tbody id="tabelaCaixas"></tbody></table>
-    </div>
+    </details>
+    <details class="card dobra" id="cardMei">
+      <summary><h2>🧾 Faturamento do ano (MEI)</h2></summary>
+      <p class="ajuda" style="margin:8px 0;">Soma o balcão e as encomendas e compara com o limite anual do MEI. É um controle de apoio: confirme os valores, a classificação das receitas e os prazos (como o DAS, que costuma vencer todo dia 20) com o seu contador ou no Portal do Empreendedor.</p>
+      <div id="meiCorpo"><button class="acao" onclick="carregarMei()">Calcular agora</button></div>
+    </details>
+
   </div>
 
   <!-- ===================== CONFIG ===================== -->
   <div class="painel" id="painel-config">
     <div class="card">
-      <h2>📱 Usar o PDV no celular</h2>
-      <p class="ajuda" style="margin-bottom:10px;">Abra este mesmo endereço no Chrome (Android) ou Safari (iPhone). O PDV se ajusta à tela: vitrine de produtos para tocar, câmera para ler código de barras e pagamento em tela cheia. <b>Android:</b> menu ⋮ → <i>Instalar app</i> (ou <i>Adicionar à tela inicial</i>). <b>iPhone:</b> Compartilhar → <i>Adicionar à Tela de Início</i>. Na primeira vez que usar a câmera, o navegador pede permissão: toque em <i>Permitir</i>.</p>
-      <p class="ajuda" style="margin-bottom:10px;">Os produtos, preços, promoções e o fiado são iguais em todos os aparelhos: cada um envia o que fez para a planilha e busca o que os outros fizeram, sozinho, a cada minuto e meio (precisa de internet). Sem internet o caixa continua vendendo e acerta tudo depois.</p>
-      <button class="acao" id="btnInstalar" style="display:none;" onclick="instalarApp()">⬇️ Instalar como app</button>
-    </div>
-
-    <div class="card">
-      <h2>Loja e Pix</h2>
+      <h2>🏪 Loja e Pix</h2>
       <div class="grid2">
         <div class="campo"><label>Nome da loja</label><input id="cfgNome"></div>
         <div class="campo"><label>Endereço (sai no recibo)</label><input id="cfgEndereco"></div>
@@ -536,11 +522,12 @@
       </div>
       <button class="acao" onclick="salvarConfig()">Salvar</button>
       <button class="acao secundario" onclick="testarPix()">Testar QR do Pix (R$ 0,01)</button>
+      <button class="acao secundario" id="btnInstalar" style="display:none;" onclick="instalarApp()">⬇️ Instalar como app</button>
       <div id="msgConfig" class="msg" style="margin-top:10px;"></div>
     </div>
 
-    <div class="card">
-      <h2>💳 Taxas, meta e regras</h2>
+    <details class="card dobra">
+      <summary><h2>💳 Taxas, meta e regras</h2></summary>
       <p class="ajuda" id="avisoServidor" style="display:none;background:#FFF3CD;padding:8px;border-radius:8px;margin-bottom:10px;">⚠️ A planilha ainda está com o <b>Código.gs antigo</b>: os aparelhos não se sincronizam. Cole o Código.gs novo no Apps Script e publique uma nova versão.</p>
       <p class="ajuda" style="margin-bottom:10px;">A taxa da maquininha é descontada do lucro de cada venda. Veja o percentual no app da sua maquininha.</p>
       <div class="grid4">
@@ -554,18 +541,18 @@
       <div class="campo" style="display:flex;gap:8px;align-items:center;"><input id="rgTelaTroco" type="checkbox" style="width:auto;" onchange="db.config.telaTroco=this.checked;salvarDB();"><label for="rgTelaTroco" style="margin:0;font-size:12.5px;cursor:pointer;">Mostrar o <b>troco em tela grande</b> depois de concluir uma venda em dinheiro (vale só para este aparelho)</label></div>
       <button class="acao" onclick="salvarRegras()">Salvar</button> <button class="acao secundario" onclick="atualizarProdutosAgora('msgRegras')">🔄 Atualizar produtos da planilha</button>
       <div id="msgRegras" class="msg" style="margin-top:10px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>🧾 Dados do MEI</h2>
+    <details class="card dobra">
+      <summary><h2>🧾 Dados do MEI</h2></summary>
       <div class="grid2"><div class="campo"><label>Limite anual de faturamento (R$)</label><input id="meiLimite" type="number" step="100" inputmode="decimal"></div>
       <div class="campo"><label>Mês em que abriu o MEI (só se foi neste ano)</label><input id="meiAbertura" type="month"></div></div>
       <p class="ajuda">No ano da abertura o limite é proporcional aos meses de atividade. Confirme o valor do limite atual com o seu contador.</p>
       <button class="acao" onclick="salvarMeiCfg()">Salvar</button><div id="msgMei" class="msg" style="margin-top:8px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>👤 Operadores e fidelidade</h2>
+    <details class="card dobra">
+      <summary><h2>👤 Operadores e fidelidade</h2></summary>
       <p class="ajuda" style="margin-bottom:8px;">Com operadores cadastrados, o PDV pergunta quem está no caixa (com a senha da pessoa) e grava o nome em cada venda. Sem nenhum, nada muda.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;"><div class="campo" style="margin:0;flex:1;min-width:140px;"><label>Nome</label><input id="opNome" autocomplete="off"></div><div class="campo" style="margin:0;width:150px;"><label>Senha (4 a 8 números)</label><input id="opNovoPin" type="password" inputmode="numeric" autocomplete="new-password"></div><button class="acao" onclick="salvarOperador()">Adicionar</button></div>
       <div id="msgOperadores" class="msg" style="margin-top:8px;"></div>
@@ -574,19 +561,19 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;"><div class="campo" style="margin:0;flex:1;min-width:150px;"><label>A cada R$ em compras</label><input id="fdGasto" type="number" step="1" inputmode="decimal" placeholder="ex: 50"></div><div class="campo" style="margin:0;flex:1;min-width:150px;"><label>o cliente ganha R$ de desconto</label><input id="fdPremio" type="number" step="0.5" inputmode="decimal" placeholder="ex: 3"></div><button class="acao" onclick="salvarFidelidade()">Salvar</button></div>
       <p class="ajuda" style="margin-top:6px;">Deixe vazio para desligar. No caixa, toque em 👤 Cliente para identificar quem está comprando; o prêmio aparece para usar quando estiver disponível.</p>
       <div id="msgFidelidade" class="msg" style="margin-top:8px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>🖨️ Impressora de recibo</h2>
+    <details class="card dobra">
+      <summary><h2>🖨️ Impressora de recibo</h2></summary>
       <p class="ajuda" style="margin-bottom:8px;">Para impressora térmica Bluetooth (58 mm). <b>Bluetooth direto</b> funciona no Chrome do Android e do computador. <b>RawBT</b> é um app gratuito do Android que imprime em quase toda impressora térmica: instale, pareie a impressora nele e escolha essa opção. No iPhone nenhuma das duas funciona. Esta escolha vale só para este aparelho.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><select id="impModo" style="width:auto;flex:1;min-width:200px;"><option value="">Sem impressora térmica</option><option value="bt">Bluetooth direto</option><option value="rawbt">App RawBT (Android)</option></select>
       <label style="font-size:13px;"><input id="impAuto" type="checkbox" style="width:auto;"> imprimir sozinho a cada venda</label></div>
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="acao" onclick="salvarImpressora()">Salvar e conectar</button><button class="acao secundario" onclick="testarImpressora()">Imprimir teste</button></div>
       <div id="msgImpressora" class="msg" style="margin-top:8px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>☁️ Sincronização com a planilha</h2>
+    <details class="card dobra">
+      <summary><h2>☁️ Sincronização com a planilha</h2></summary>
       <p class="ajuda" style="margin-bottom:10px;">As vendas ficam guardadas aqui e numa fila. Com internet, a fila vai para a planilha a cada minuto. Sem internet o caixa continua funcionando e envia tudo quando a conexão voltar. A URL e o token aparecem na planilha em 🍬 Loja → 🔑 Ver URL e token do PDV.</p>
       <div class="grid2">
         <div class="campo"><label>URL do App da Web</label><input id="cfgUrl" placeholder="https://script.google.com/macros/s/.../exec"></div>
@@ -599,17 +586,10 @@
       </div>
       <div id="msgConexao" class="msg" style="margin-top:10px;"></div>
       <div class="ajuda" id="infoFila" style="margin-top:8px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>📋 Lista inicial de produtos</h2>
-      <p class="ajuda" style="margin-bottom:10px;">Cadastra os 17 produtos do plano de abertura com custo pesquisado e preço de venda. Halls, Baton, Torcida e Fofura já vêm com o preço corrigido para dar lucro. Entram com <b>estoque 0</b>: dê entrada quando a mercadoria chegar. Os que têm código de barras (Halls, Mentos, Baton, Bis, Torcida, Fofura) entram com um código provisório: em Produtos → Editar, passe o leitor no campo do código. Produtos com o mesmo nome não são duplicados.</p>
-      <button class="acao" onclick="carregarListaInicial()">📋 Cadastrar lista inicial</button>
-      <div id="msgLista" class="msg" style="margin-top:10px;"></div>
-    </div>
-
-    <div class="card">
-      <h2>💾 Backup manual</h2>
+    <details class="card dobra">
+      <summary><h2>💾 Backup</h2></summary>
       <p class="ajuda" style="margin-bottom:10px;">Com a planilha conectada, ela já é o backup. O arquivo .json serve de segurança extra.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="acao" onclick="exportarBackup()">⬇️ Exportar backup</button>
@@ -619,12 +599,8 @@
       </div>
       <div id="msgBackup" class="msg" style="margin-top:10px;"></div>
       <div class="ajuda" id="copiasAuto" style="margin-top:8px;"></div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2>📄 Nota fiscal</h2>
-      <p class="ajuda">Como MEI, a loja em geral fica dispensada de emitir nota em venda para consumidor pessoa física; a nota é exigida quando o comprador é empresa (CNPJ). Confirme com o contador. O recibo impresso aqui é um comprovante não fiscal.</p>
-    </div>
   </div>
 </main>
 
@@ -649,6 +625,7 @@
 
 <div class="fundo-modal" id="modalPagarCel"><div class="modal">
   <h3>Forma de pagamento</h3>
+  <div id="pcItens" style="margin:4px 0 8px;font-size:14px;max-height:30vh;overflow:auto;"></div>
   <div style="font-size:28px;font-weight:800;color:var(--azul);" id="pcTotal"></div>
   <div class="pagbtns">
     <button type="button" class="pagbtn" onclick="pagarCel('Dinheiro')">💵 Dinheiro</button>
@@ -663,7 +640,7 @@
 </div></div>
 
 <div class="fundo-modal" id="modalCodigos"><div class="modal">
-  <h3>🔖 Cadastrar códigos de barras</h3>
+  <h3 id="cqTitulo">🔖 Cadastrar códigos de barras</h3>
   <p class="ajuda" id="cqAjuda">Passe a pistola ou toque em 📷 e aponte a câmera para o código de barras da embalagem.</p>
   <div id="cqProgresso" class="ajuda" style="margin-top:8px;"></div>
   <div id="cqProduto" style="font-size:20px;font-weight:800;color:var(--azul);margin:6px 0 10px;"></div>
@@ -671,9 +648,9 @@
   <div id="cqMsg" class="msg" style="margin-top:8px;"></div>
   <div class="botoes" style="flex-wrap:wrap;">
     <button class="acao secundario" onclick="cqPular()">Pular</button>
-    <button class="acao secundario" onclick="cqSemCodigo()" title="Produto solto, sem embalagem com código">Sem código</button>
-    <button class="acao secundario" onclick="cqSalvar($('cqCodigo').value, true)" title="O código que está na caixa de atacado, não na unidade">É da caixa</button>
-    <button class="acao" onclick="cqSalvar($('cqCodigo').value, false)">Salvar (unidade)</button>
+    <button class="acao secundario" id="cqBtnSemCodigo" onclick="cqSemCodigo()" title="Produto solto, sem embalagem com código">Sem código</button>
+    <button class="acao secundario" id="cqBtnCaixa" onclick="cqSalvar($('cqCodigo').value, true)" title="O código que está na caixa de atacado, não na unidade">É da caixa</button>
+    <button class="acao" onclick="cqSalvar($('cqCodigo').value, false)">Salvar</button>
   </div>
   <div class="botoes"><button class="acao secundario" onclick="fecharCodigos()">Fechar</button></div>
 </div></div>
@@ -843,6 +820,16 @@
   <div class="botoes">
     <button class="acao secundario" onclick="fecharModal('modalSangria')">Cancelar</button>
     <button class="acao" onclick="registrarSangria()">Registrar</button>
+  </div>
+</div></div>
+
+<div class="fundo-modal" id="modalFecharDia"><div class="modal">
+  <h3>🔒 Fechar o dia</h3>
+  <div id="fdResumo" style="font-size:14px;"></div>
+  <p class="ajuda" id="fdAviso" style="margin-top:8px;"></p>
+  <div class="botoes">
+    <button class="acao secundario" onclick="fecharModal('modalFecharDia')">Voltar</button>
+    <button class="acao" id="fdBtnFechar" onclick="confirmarFecharDia()">Contar o dinheiro e fechar</button>
   </div>
 </div></div>
 
@@ -3235,6 +3222,7 @@ const novoId = p => p + Date.now().toString(36) + Math.random().toString(36).sli
 const $ = id => document.getElementById(id);
 
 function mostrarMsg(id, texto, ok) { const m = $(id); m.textContent = texto; m.className = 'msg ' + (ok ? 'ok' : 'erro'); if (ok) setTimeout(() => m.className = 'msg', 2500); }
+document.addEventListener('click', e => { document.querySelectorAll('details.menu-mais[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.menu-mais-lista button')) d.open = false; }); });
 function abrirModal(id) { $(id).classList.add('aberto'); const i = $(id).querySelector('input'); if (i) setTimeout(() => i.focus(), 50); }
 function fecharModal(id) { $(id).classList.remove('aberto'); if ($('painel-caixa').classList.contains('ativo')) focarLeitor(); }
 
@@ -3495,7 +3483,53 @@ function registrarSangria() {
   renderEstadoCaixa();
 }
 
-function prepararFechamento() {
+// ── FECHAR O DIA: resumo da loja (todos os celulares) e fechamento dos caixas dos dois aparelhos ──
+// Este aparelho fecha o próprio caixa contando o dinheiro da gaveta (que é uma só) e avisa os outros pela planilha
+// ('fecharDia'); cada outro aparelho fecha sozinho o caixa que abriu antes desse aviso, sem diferença, na próxima sincronização.
+function aparelhoId() { if (!db.config.aparelhoId) { db.config.aparelhoId = novoId('AP'); salvarDB(); } return db.config.aparelhoId; }
+let fechamentoDoDia = false, dinheiroOutros = 0;
+function nomeForma(f) { return /D[ée]bito/.test(f) ? 'Débito' : /Cr[ée]dito/.test(f) ? 'Crédito' : f; }
+function resumoDoDia() {
+  const hoje = new Date().toDateString(), vh = db.vendas.filter(v => v.status === 'OK' && new Date(v.data).toDateString() === hoje);
+  const formas = {}, aqui = { n: 0, total: 0, din: 0 }, outro = { n: 0, total: 0, din: 0 };
+  vh.forEach(v => { const a = v.deOutroAparelho ? outro : aqui; a.n++; a.total = r2(a.total + v.total);
+    partesDe(v).forEach(x => { const k = nomeForma(x.forma); formas[k] = r2((formas[k] || 0) + x.valor); if (x.forma === 'Dinheiro') a.din = r2(a.din + x.valor); }); });
+  return { vh, formas, aqui, outro, total: r2(aqui.total + outro.total) };
+}
+function abrirFecharDia() {
+  if (carrinho.length) { alert('Finalize ou cancele a venda em andamento antes de fechar o dia.'); return; }
+  const d = resumoDoDia(), cx = caixaAberto(), ordem = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Fiado'];
+  const linhas = Object.keys(d.formas).sort((a, b) => (ordem.indexOf(a) + 1 || 9) - (ordem.indexOf(b) + 1 || 9)).map(k => `<tr><td>${esc(k)}</td><td style="text-align:right;">${brl(d.formas[k])}</td></tr>`).join('');
+  $('fdResumo').innerHTML = d.vh.length
+    ? `<table>${linhas}<tr><td><b>Total da loja hoje</b></td><td style="text-align:right;"><b>${brl(d.total)}</b></td></tr></table>
+       <p class="ajuda" style="margin-top:6px;">Este celular: ${d.aqui.n} venda(s), ${brl(d.aqui.total)}${d.outro.n ? ` · outro celular: ${d.outro.n} venda(s), ${brl(d.outro.total)}` : ''}.</p>`
+    : '<p>Nenhuma venda hoje.</p>';
+  $('fdAviso').textContent = cx ? 'Na próxima tela você conta o dinheiro da gaveta. O caixa do outro celular fecha sozinho quando ele sincronizar.' : 'O caixa deste celular já está fechado. Tocando abaixo, o do outro celular fecha quando ele sincronizar.';
+  $('fdBtnFechar').textContent = cx ? 'Contar o dinheiro e fechar' : 'Fechar o caixa do outro celular';
+  abrirModal('modalFecharDia');
+}
+function confirmarFecharDia() {
+  fecharModal('modalFecharDia');
+  if (caixaAberto()) { prepararFechamento(true); return; }
+  pedirFechamentoOutros(); mostrarToast('🔒 Pedido enviado: o outro celular fecha o caixa dele quando sincronizar.');
+}
+function pedirFechamentoOutros() { setExtra('fecharDia', { id: novoId('FD'), em: new Date().toISOString(), origem: aparelhoId() }); }
+function checarFecharDia() {
+  const f = db.extras.fecharDia; if (!f || !f.id || f.origem === aparelhoId() || db.config.fecharDiaVisto === f.id) return;
+  const cx = caixaAberto();
+  if (cx && carrinho.length) return;   // venda em andamento: tenta de novo na próxima sincronização
+  db.config.fecharDiaVisto = f.id;
+  if (cx && new Date(cx.abertura) < new Date(f.em)) {
+    const r = resumoCaixa(cx);
+    cx.contado = r.esperado; cx.diferenca = 0; cx.fechamento = f.em;
+    cx.obs = [cx.obs, 'Fechado no fechamento do dia feito no outro celular (o dinheiro foi contado lá)'].filter(Boolean).join(' · ');
+    db.config.operador = '';
+    enfileirar('caixa', dadosCaixa(cx)); salvarDB(); renderEstadoCaixa();
+    mostrarToast('🔒 O caixa deste celular foi fechado no fechamento do dia.');
+  } else salvarDB();
+}
+function prepararFechamento(doDia) {
+  fechamentoDoDia = !!doDia; dinheiroOutros = 0;
   if (carrinho.length) { alert('Finalize ou cancele a venda em andamento antes de fechar o caixa.'); return; }
   const cx = caixaAberto(); if (!cx) return;
   const r = resumoCaixa(cx);
@@ -3504,6 +3538,10 @@ function prepararFechamento() {
     Dinheiro ${brl(r.vendasDinheiro)} · Pix ${brl(r.vendasPix)} · Cartão ${brl(r.vendasCartao)}${r.vendasFiado ? ' · Fiado ' + brl(r.vendasFiado) : ''}<br>${r.recebFiado ? 'Fiado e encomendas recebidos em dinheiro ' + brl(r.recebFiado) + '<br>' : ''}
     Troco inicial ${brl(cx.trocoInicial)}${r.reforcos ? ' · dinheiro colocado ' + brl(r.reforcos) : ''} · sangrias ${brl(r.sangrias)}<br>
     <b>Esperado na gaveta: ${brl(r.esperado)}</b>`;
+  if (fechamentoDoDia) {
+    dinheiroOutros = resumoDoDia().outro.din;
+    if (dinheiroOutros > 0) $('resumoFechamento').innerHTML += `<br>+ dinheiro das vendas do outro celular hoje: ${brl(dinheiroOutros)}<br><b>Esperado na gaveta (os dois): ${brl(r2(r.esperado + dinheiroOutros))}</b>`;
+  }
   $('fechContado').value = ''; $('fechDiferenca').textContent = ''; $('fechObs').value = '';
   abrirModal('modalFechamento');
 }
@@ -3511,7 +3549,7 @@ function calcDiferenca() {
   const cx = caixaAberto(); const r = resumoCaixa(cx);
   const c = parseFloat($('fechContado').value);
   if (isNaN(c)) { $('fechDiferenca').textContent = ''; return; }
-  const d = c - r.esperado;
+  const d = c - r.esperado - dinheiroOutros;
   $('fechDiferenca').textContent = Math.abs(d) < 0.005 ? '✅ Bateu certinho' : (d > 0 ? '⬆️ Sobrando ' : '⬇️ Faltando ') + brl(Math.abs(d));
   $('fechDiferenca').style.color = Math.abs(d) < 0.005 ? 'var(--verde)' : 'var(--vermelho)';
 }
@@ -3520,13 +3558,15 @@ function fecharCaixa() {
   const c = parseFloat($('fechContado').value);
   if (isNaN(c)) { alert('Informe o dinheiro contado.'); return; }
   const r = resumoCaixa(cx);
-  cx.contado = c; cx.diferenca = Math.round((c - r.esperado) * 100) / 100;
+  cx.contado = r2(c - dinheiroOutros); cx.diferenca = Math.round((c - r.esperado - dinheiroOutros) * 100) / 100;
   cx.obs = $('fechObs').value.trim();
   cx.fechamento = new Date().toISOString();
   db.config.operador = '';
   enfileirar('caixa', dadosCaixa(cx));
   salvarDB();
   fecharModal('modalFechamento');
+  if (fechamentoDoDia) { pedirFechamentoOutros(); mostrarToast('🔒 Dia fechado. O caixa do outro celular fecha quando ele sincronizar.'); }
+  fechamentoDoDia = false; dinheiroOutros = 0;
   renderEstadoCaixa();
   sincronizar(false);
 }
@@ -3714,8 +3754,9 @@ function renderCarrinho() {
   focarLeitor();
 }
 
-function iniciarFinalizacao(partes, cliente) {
+function iniciarFinalizacao(partes, cliente, jaConferido) {
   if (!carrinho.length) { alert('O carrinho está vazio.'); return; }
+  if (!Array.isArray(partes) && !jaConferido && (comandaCobrando || carrinho.some(i => !i.porPeso && i.qtd >= 5)) && !confirm('Confira antes de cobrar:\n\n' + textoConferencia(false))) return;
   if (!caixaAberto()) { alert('Abra o caixa primeiro.'); renderEstadoCaixa(); return; }
   const total = totalCarrinho();
   if (!Array.isArray(partes)) partes = [{ forma: $('formaPagamento').value, valor: total }];
@@ -4177,6 +4218,7 @@ async function editarProduto(id) {
   $('pLeveQtd').value = p.leveQtd || ''; $('pLevePreco').value = p.levePreco || ''; $('pPorPeso').checked = !!p.porPeso; $('pOcultar').checked = !!p.ocultar;
   mostrarMargemForm();
   $('tituloFormProduto').textContent = 'Editando: ' + p.nome;
+  if ($('cardFormProduto')) { $('cardFormProduto').open = true; $('cardFormProduto').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   window.scrollTo(0, 0);
 }
 async function desativarProduto(id) {
@@ -4196,9 +4238,13 @@ function limparFormProduto() {
 function diasAte(dataStr) { if (!dataStr) return null; return Math.ceil((new Date(dataStr + 'T00:00:00') - new Date().setHours(0, 0, 0, 0)) / 86400000); }
 
 function renderProdutos() {
-  const f = ($('filtroProdutos').value || '').toLowerCase();
-  const lista = produtosAtivos().filter(p => p.nome.toLowerCase().includes(f) || p.codigo.includes(f) || (p.categoria || '').toLowerCase().includes(f))
-    .sort((a, b) => a.nome.localeCompare(b.nome));
+  const f = ($('filtroProdutos').value || '').toLowerCase(), fc = $('filtroCategoria') ? $('filtroCategoria').value : '', fs = $('filtroSituacao') ? $('filtroSituacao').value : '';
+  const cats = [...new Set(produtosAtivos().map(p => p.categoria || 'Sem categoria'))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if ($('filtroCategoria')) $('filtroCategoria').innerHTML = '<option value="">Todas as categorias</option>' + cats.map(c => `<option${c === fc ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  const lista = produtosAtivos().filter(p => (p.nome.toLowerCase().includes(f) || String(p.codigo).includes(f))
+      && (!fc || (p.categoria || 'Sem categoria') === fc)
+      && (!fs || (fs === 'repor' ? p.estoque <= (Number(p.minimo) || 0) : fs === 'sem-custo' ? !(Number(p.custo) > 0) : !!p.atalho)))
+    .sort((a, b) => (a.categoria || '').localeCompare(b.categoria || '', 'pt-BR') || a.nome.localeCompare(b.nome));
   $('tabelaProdutos').innerHTML = lista.map(p => {
     const d = diasAte(validadeDe(p));
     let st = p.estoque <= p.minimo ? '<span class="badge baixo">Repor</span>' : '<span class="badge ok">OK</span>';
@@ -4387,41 +4433,6 @@ async function restaurarDaPlanilha() {
   } catch (e) { mostrarMsg('msgConexao', 'Falhou: ' + (e.message || e), false); }
 }
 // Produtos do plano de abertura: [nome, categoria, custo, preço, un. por caixa, botão rápido, leve, por]
-const LISTA_INICIAL = [
-  ['Paçoca Amendupã', 'Doces', 0.22, 0.75, 100, true, 3, 2.00],
-  ['Paçoca DaColônia', 'Doces', 0.55, 1.00, 100, true, '', ''],
-  ['Chiclete Bubbaloo', 'Balas e chicletes', 0.32, 0.50, 60, true, '', ''],
-  ['Pirulito Dori', 'Balas e chicletes', 0.36, 0.50, 50, true, '', ''],
-  ['Bala 7 Belo', 'Balas e chicletes', 0.13, 0.50, 100, true, 3, 1.00],
-  ['Bala mastigável Dori', 'Balas e chicletes', 0.13, 0.50, 100, true, 3, 1.00],
-  ['Fini (goma)', 'Balas e chicletes', 0.32, 1.00, 87, true, '', ''],
-  ['Nucita', 'Chocolates', 0.42, 1.00, 48, true, '', ''],
-  ['Bombom Garoto', 'Chocolates', 1.06, 1.50, 16, true, '', ''],
-  ['Ouro Branco', 'Chocolates', 1.50, 3.00, 45, true, '', ''],
-  ['Sonho de Valsa', 'Chocolates', 1.28, 3.00, 50, true, '', ''],
-  ['Halls', 'Balas e chicletes', 1.99, 3.00, 21, false, '', ''],
-  ['Mentos', 'Balas e chicletes', 1.32, 2.00, 12, false, '', ''],
-  ['Baton Garoto 16g', 'Chocolates', 1.92, 3.00, 30, false, '', ''],
-  ['Bis ao leite (caixa 16 un)', 'Chocolates', 5.99, 10.90, '', false, '', ''],
-  ['Torcida 60g', 'Salgadinhos', 2.06, 3.00, 24, false, '', ''],
-  ['Fofura / Lucky 60g', 'Salgadinhos', 2.46, 3.50, 10, false, '', ''],
-];
-async function carregarListaInicial() {
-  if (!(await exigirPin('cadastrar a lista inicial'))) return;
-  const nomes = new Set(produtosAtivos().map(p => p.nome.trim().toLowerCase()));
-  const novos = LISTA_INICIAL.filter(l => !nomes.has(l[0].toLowerCase()));
-  if (!novos.length) { mostrarMsg('msgLista', 'Todos os produtos da lista já estão cadastrados.', true); return; }
-  if (!confirm(`Cadastrar ${novos.length} produto(s) com estoque 0?`)) return;
-  novos.forEach(([nome, categoria, custo, preco, unidadesCaixa, atalho, leveQtd, levePreco]) => {
-    const p = { id: novoId('P'), codigo: codigoProvisorio(), nome, preco, custo, estoque: 0, minimo: atalho ? 20 : 5, categoria, validade: '', fornecedor: '',
-      codigoCaixa: '', unidadesCaixa, inativo: false, atalho, promoPreco: '', promoAte: '', leveQtd, levePreco, atualizado: new Date().toISOString() };
-    db.produtos.push(p);
-    enfileirar('produto', p);
-  });
-  salvarDB(); renderProdutos(); renderAtalhos();
-  mostrarMsg('msgLista', `${novos.length} produto(s) cadastrados. Agora dê entrada no estoque em Produtos → Entrada de mercadoria (use o código provisório ou o nome).`, true);
-  sincronizar(false);
-}
 // ── Importação fiscal/comercial: XML NF-e, PDF, imagem ou JSON ──
 let compraFiscalEmRevisao = null;
 function cfNorm(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');}
@@ -4966,9 +4977,17 @@ function abrirPagamentoCelular() {
   if (!carrinho.length) return;
   if (!caixaAberto()) { alert('Abra o caixa primeiro.'); return; }
   $('pcTotal').textContent = brl(totalCarrinho());
+  $('pcItens').innerHTML = textoConferencia(true);
   abrirModal('modalPagarCel');
 }
-function pagarCel(forma) { fecharModal('modalPagarCel'); $('formaPagamento').value = forma; iniciarFinalizacao(); }
+function pagarCel(forma) { fecharModal('modalPagarCel'); $('formaPagamento').value = forma; iniciarFinalizacao(undefined, undefined, true); }
+// itens e total para conferir antes de cobrar; quantidade de 5 ou mais fica em destaque (pega toque repetido)
+function textoConferencia(html) {
+  const c = comandaCobrando ? db.extras[chaveCmd(comandaCobrando)] : null;
+  if (!html) return (c ? 'Comanda ' + c.nome + '\n' : '') + carrinho.map(i => `${fmtQtd(i)}× ${i.nome}  ${brl(calcLinha(i).total)}${!i.porPeso && i.qtd >= 5 ? '   ⚠️ confira a quantidade' : ''}`).join('\n') + '\n\nTotal: ' + brl(totalCarrinho());
+  return (c ? `<div class="ajuda">🧾 Comanda <b>${esc(c.nome)}</b></div>` : '') + carrinho.map(i => `<div style="display:flex;justify-content:space-between;gap:8px;${!i.porPeso && i.qtd >= 5 ? 'color:var(--vermelho);font-weight:700;' : ''}"><span>${fmtQtd(i)}× ${esc(i.nome)}</span><span>${brl(calcLinha(i).total)}</span></div>`).join('')
+    + (carrinho.some(i => !i.porPeso && i.qtd >= 5) ? '<div class="ajuda" style="color:var(--vermelho);">Confira as quantidades em vermelho antes de cobrar.</div>' : '');
+}
 function montarBotoesDinheiro(total) {
   const v = [total];
   [5, 10, 20, 50, 100, 200].forEach(n => { const m = Math.ceil(total / n) * n; if (m > total && !v.includes(m)) v.push(m); });
@@ -5095,9 +5114,32 @@ function lerCodigoNoCampo(id) { abrirCamera(codigo => { $(id).value = codigo; if
 // ── fila de códigos de barras: produtos que entraram com código provisório ──
 const ehCodigoProvisorio = p => (/^SC\d{6}$/.test(String(p.codigo)) || /^\d{1,7}$/.test(String(p.codigo))) && !p.semCodigo;   // provisório do sistema, ou número curto (código interno do fornecedor): não é código de barras
 function pendentesCodigo() { return produtosAtivos().filter(ehCodigoProvisorio).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); }
-function atualizarCardCodigos() { const n = pendentesCodigo().length; $('cardCodigosPend').style.display = n ? 'block' : 'none'; $('cpCont').textContent = n; }
-const cq = { fila: [], i: 0, total: 0 };
+function atualizarCardCodigos() {
+  const n = pendentesCodigo().length, nc = paraConferir().length;
+  $('cardCodigosPend').style.display = n || nc ? 'block' : 'none';
+  $('cpCont').textContent = n; $('cpLinhaProv').style.display = n ? 'block' : 'none';
+  $('cpContConf').textContent = nc; $('cpLinhaConf').style.display = nc ? 'block' : 'none';
+}
+// Conferência: produtos da Adrilux cujo código de barras foi digitado a partir da nota (que não trazia o código) e nunca foi passado no leitor.
+// Os já conferidos ficam numa lista compartilhada entre os aparelhos.
+const CONFERIDOS_INICIAIS = ['Pmwdtzfeoo610', 'Pmwdtzfep8y3o', 'Pmwdtzfem44ip', 'Pmwdtzfe7knov', 'Pmwdtzfeaxaex', 'Pmwdtzfevw3uj', 'Pmwdtzfekm2r9', 'Pmwdtzfeu3nxj'];
+function conferidos() { return new Set(db.extras.codigosConferidos || CONFERIDOS_INICIAIS); }
+function marcarConferido(id) { const c = conferidos(); if (c.has(id)) return; c.add(id); setExtra('codigosConferidos', [...c]); }
+function paraConferir() { const c = conferidos(); return produtosAtivos().filter(p => /adrilux/i.test(p.fornecedor || '') && !ehCodigoProvisorio(p) && !p.semCodigo && !c.has(p.id)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); }
+function abrirConferencia() {
+  cq.modo = 'conferir'; cq.fila = paraConferir().map(p => p.id); cq.total = cq.fila.length; cq.i = 0;
+  if (!cq.total) { alert('Todos os códigos já foram conferidos.'); return; }
+  $('cqTitulo').textContent = '🔖 Conferir códigos de barras';
+  $('cqAjuda').textContent = 'Pegue o produto mostrado e passe o código da embalagem (pistola ou 📷). Se for igual ao cadastrado, fica conferido; se for diferente, você escolhe trocar.';
+  ['cqBtnSemCodigo', 'cqBtnCaixa'].forEach(id => { $(id).style.display = 'none'; });
+  abrirModal('modalCodigos'); cqMostrar();
+}
+const cq = { fila: [], i: 0, total: 0, modo: 'cadastrar' };
 function abrirCodigos() {
+  cq.modo = 'cadastrar';
+  $('cqTitulo').textContent = '🔖 Cadastrar códigos de barras';
+  $('cqAjuda').textContent = 'Passe a pistola ou toque em 📷 e aponte a câmera para o código de barras da embalagem.';
+  ['cqBtnSemCodigo', 'cqBtnCaixa'].forEach(id => { $(id).style.display = ''; });
   cq.fila = pendentesCodigo().map(p => p.id); cq.total = cq.fila.length; cq.i = 0;
   if (!cq.total) { alert('Nenhum produto com código provisório ou curto.'); return; }
   abrirModal('modalCodigos'); cqMostrar();
@@ -5109,6 +5151,7 @@ function cqMostrar() {
   $('cqMsg').className = 'msg';
   if (fim) { $('cqProgresso').textContent = ''; $('cqProduto').textContent = '✅ Fila terminada.'; renderProdutos(); return; }
   $('cqProgresso').textContent = `Produto ${cq.i + 1} de ${cq.total}`;
+  if (cq.modo === 'conferir') { $('cqProduto').innerHTML = esc(p.nome) + ` <div class="ajuda" style="font-weight:400;">Código cadastrado: ${esc(p.codigo)}</div>`; $('cqCodigo').value = ''; if (!ehCelular()) setTimeout(() => $('cqCodigo').focus(), 30); return; }
   $('cqProduto').innerHTML = esc(p.nome) + ' <span class="ajuda">' + brl(p.preco) + '</span>' + (/^\d{1,7}$/.test(String(p.codigo)) ? `<div class="ajuda" style="font-weight:400;">Hoje o código é "${esc(p.codigo)}": é um número curto, provavelmente do fornecedor. O código de barras tem 8 a 13 números.</div>` : '');
   $('cqCodigo').value = '';
   if (!ehCelular()) setTimeout(() => $('cqCodigo').focus(), 30);
@@ -5130,6 +5173,7 @@ function cqSalvar(codigo, comoCaixa) {
     cq.i++; setTimeout(cqMostrar, 900); sincronizar(false);
     return true;
   }
+  if (cq.modo === 'conferir') return cqConferir(p, codigo);
   if (codigo.length < 4) { mostrarMsg('cqMsg', 'Passe a pistola, use a câmera ou digite o número do código de barras.', false); return false; }
   if (/^\d{1,7}$/.test(codigo) && !confirm(`"${codigo}" é curto: código de barras tem 8 a 13 números. Salvar assim mesmo?`)) return false;
   const dono = db.produtos.find(x => x.id !== p.id && !x.inativo && (x.codigo === codigo || x.codigoCaixa === codigo));
@@ -5139,6 +5183,17 @@ function cqSalvar(codigo, comoCaixa) {
   mostrarMsg('cqMsg', `✓ ${p.nome}: ${codigo}`, true);
   cq.i++; setTimeout(cqMostrar, 600); sincronizar(false);
   return true;
+}
+function cqConferir(p, codigo) {
+  if (codigo.length < 4) { mostrarMsg('cqMsg', 'Passe a pistola, use a câmera ou digite o número do código de barras.', false); return false; }
+  if (codigo === p.codigo || codigo === p.codigoCaixa || ('0' + codigo) === p.codigo || codigo === ('0' + p.codigo)) {
+    marcarConferido(p.id); mostrarMsg('cqMsg', `✓ ${p.nome}: código certo`, true); cq.i++; setTimeout(cqMostrar, 600); return true;
+  }
+  const dono = db.produtos.find(x => x.id !== p.id && !x.inativo && (x.codigo === codigo || x.codigoCaixa === codigo));
+  if (dono) { mostrarMsg('cqMsg', `Esse código é do produto "${dono.nome}". Confira se pegou o produto certo.`, false); return false; }
+  if (!confirm(`O código da embalagem (${codigo}) é diferente do cadastrado em "${p.nome}" (${p.codigo}).\n\nTrocar para o código da embalagem?`)) return false;
+  p.codigo = codigo; p.atualizado = new Date().toISOString(); enfileirar('produto', p); salvarDB(); marcarConferido(p.id);
+  mostrarMsg('cqMsg', `✓ ${p.nome}: código trocado para ${codigo}`, true); cq.i++; setTimeout(cqMostrar, 900); return true;
 }
 function cqPular() { cq.i++; cqMostrar(); }
 function cqSemCodigo() { const p = cqAtual(); if (!p) return; p.semCodigo = true; salvarDB(); cq.i++; cqMostrar(); }
@@ -5196,6 +5251,7 @@ async function puxarCatalogo(forcar) {
     db.produtos.forEach(lp => { if (!lp.inativo && !noServidor.has(lp.id) && !naoSaiuDaqui.has(lp.id) && !carrinho.some(i => i.id === lp.id)) { lp.inativo = true; mudou++; } });
   }
   Object.keys(c.dados || {}).forEach(k => { const d = c.dados[k]; if (!d || k === '_at') return; if (String(d.atualizado) > String(db.extras._at[k] || '')) { db.extras[k] = d.valor; db.extras._at[k] = d.atualizado; mudou++; } });
+  try { checarFecharDia(); } catch (e) {}
   const tenho = new Set(db.fiado.map(f => f.id));
   (c.fiado || []).forEach(f => { if (!tenho.has(f.id)) { db.fiado.push(f); mudou++; } });
   if (c.config) { ['chavePix', 'recebedor', 'cidade'].forEach(k => { const v = String(c.config[k] || '').trim(); if (v && v !== db.config[k]) { db.config[k] = v; salvarDB(); try { carregarConfigNaTela(); } catch (e) {} } }); if (c.config.fornecedores) db.config.fornecedores = c.config.fornecedores; }
@@ -5357,6 +5413,7 @@ function extratoFiado(id) {
 function renderFiado() {
   if (!$('tabelaFiado')) return;
   const cs = clientesFiado(), aberto = cs.reduce((s, c) => s + Math.max(c.saldo, 0), 0);
+  if ($('fiadoTitulo')) $('fiadoTitulo').textContent = aberto > 0 ? `· ${brl(aberto)} em aberto` : '';
   $('fiadoResumo').textContent = cs.length ? `${cs.filter(c => c.saldo > 0).length} cliente(s) devendo · total ${brl(aberto)}` : 'Nenhum cliente no fiado. Para vender fiado, escolha "Fiado" na forma de pagamento.';
   $('tabelaFiado').innerHTML = cs.sort((a, b) => b.saldo - a.saldo).map(c => `<tr><td>${esc(c.nome)}</td><td${c.saldo > 0 ? ' style="color:var(--vermelho);font-weight:700;"' : ''}>${brl(c.saldo)}</td><td>${c.ultima ? new Date(c.ultima).toLocaleDateString('pt-BR') : ''}</td>
     <td style="white-space:nowrap;">${c.saldo > 0 ? `<button class="acao" style="padding:5px 10px;" onclick="abrirReceberFiado('${c.id}')">Receber</button> <button class="acao secundario" style="padding:5px 10px;" onclick="cobrarFiado('${c.id}')">Cobrar</button> ` : ''}<button class="acao secundario" style="padding:5px 10px;" onclick="extratoFiado('${c.id}')">Extrato</button></td></tr>`).join('');
@@ -5463,11 +5520,12 @@ function vendidoNoPeriodo(dias) {
   return m;
 }
 function listaCompras() {
-  const g = vendidoNoPeriodo(14);
+  const g = vendidoNoPeriodo(14), g7 = vendidoNoPeriodo(7);
   return produtosAtivos().filter(p => p.estoque <= (Number(p.minimo) || 0) || (g[p.id] || 0) > p.estoque).map(p => {
     let q = Math.max((Number(p.minimo) || 0) * 2 - p.estoque, (g[p.id] || 0) - p.estoque, 1);
     const cx = Number(p.unidadesCaixa) || 0, caixas = cx > 1 ? Math.ceil(q / cx) : 0; if (caixas) q = caixas * cx;
-    return { p, q, caixas, giro: g[p.id] || 0, custo: q * (p.custo || 0) };
+    const porDia = (g[p.id] || 0) / 14, dura = porDia > 0 ? Math.floor(p.estoque / porDia) : null;
+    return { p, q, caixas, giro: g[p.id] || 0, g7: g7[p.id] || 0, dura, custo: q * (p.custo || 0) };
   }).sort((a, b) => (a.p.fornecedor || 'zzz').localeCompare(b.p.fornecedor || 'zzz') || a.p.nome.localeCompare(b.p.nome));
 }
 function textoListaCompras() {
@@ -5484,7 +5542,7 @@ function renderListaCompras() {
   if (!$('tabelaCompras')) return;
   const l = listaCompras();
   $('lcResumo').textContent = l.length ? `${l.length} produto(s) para repor · estimativa ${brl(l.reduce((s, x) => s + x.custo, 0))}` : 'Nada para repor agora.';
-  $('tabelaCompras').innerHTML = l.map(x => `<tr><td>${esc(x.p.nome)}<br><span class="ajuda">${esc(x.p.fornecedor || 'sem fornecedor')}</span></td><td>${x.p.estoque}</td><td>${x.giro}</td><td><b>${x.caixas ? x.caixas + ' cx' : x.q + ' un'}</b>${x.caixas ? '<br><span class="ajuda">' + x.q + ' un</span>' : ''}</td><td>${brl(x.custo)}</td></tr>`).join('');
+  $('tabelaCompras').innerHTML = l.map(x => `<tr><td>${esc(x.p.nome)}<br><span class="ajuda">${esc(x.p.fornecedor || 'sem fornecedor')}</span></td><td${x.p.estoque <= 0 ? ' style="color:var(--vermelho);font-weight:700;"' : ''}>${x.p.estoque <= 0 ? 'acabou' : fmtQtd({ qtd: x.p.estoque, porPeso: x.p.porPeso })}</td><td>${fmtQtd({ qtd: x.g7, porPeso: x.p.porPeso })}</td><td>${x.p.estoque <= 0 ? '—' : x.dura == null ? '<span class="ajuda">sem venda</span>' : x.dura + (x.dura === 1 ? ' dia' : ' dias')}</td><td><b>${x.caixas ? x.caixas + ' cx' : x.q + ' un'}</b>${x.caixas ? '<br><span class="ajuda">' + x.q + ' un</span>' : ''}</td><td>${brl(x.custo)}</td></tr>`).join('');
   $('lcBotoes').style.display = l.length ? 'flex' : 'none';
 }
 
