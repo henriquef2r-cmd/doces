@@ -3859,7 +3859,7 @@ function renderComandas() {
     const linhas = (c.itens || []).map(i => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0;border-top:1px solid #eee;"><span>${fmtQtd(i)}× ${esc(i.nome)}</span><button class="acao secundario" style="padding:2px 9px;" title="Tirar 1" onclick="tirarItemComanda('${c.id}','${i.id}')">−</button></div>`).join('');
     return `<div class="card" style="margin:8px 0;padding:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <div><b>${esc(c.nome)}</b> <span class="ajuda">desde ${hora} · ${q} ${q === 1 ? 'item' : 'itens'}</span><div style="font-size:18px;font-weight:800;">${brl(t)}</div></div>
+        <div><b>${esc(c.nome)}</b> <button class="acao secundario" style="padding:1px 7px;" title="Trocar o nome" onclick="renomearComanda('${c.id}')">✏️</button> <span class="ajuda">desde ${hora} · ${q} ${q === 1 ? 'item' : 'itens'}</span><div style="font-size:18px;font-weight:800;">${brl(t)}</div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${temCarrinho ? `<button class="acao" onclick="porNaComanda('${c.id}')">＋ Pôr aqui</button>` : ''}
           ${!comandaCobrando && (c.itens || []).length ? `<button class="acao verde" onclick="cobrarComanda('${c.id}')">Cobrar</button>` : ''}
@@ -3899,6 +3899,12 @@ async function tirarItemComanda(id, prodId) {
   if (j.porPeso || j.qtd <= 1) c.itens = c.itens.filter(x => x.id !== prodId); else j.qtd -= 1;
   salvarComanda(c); renderComandas();
 }
+function renomearComanda(id) {
+  const c = db.extras[chaveCmd(id)]; if (!c || c.fechada) return;
+  const n = (prompt('Novo nome da comanda:', c.nome) || '').trim(); if (!n || n === c.nome) return;
+  if (comandasAbertas().some(x => x.id !== id && x.nome.toLowerCase() === n.toLowerCase())) { alert(`Já existe uma comanda aberta com o nome "${n}".`); return; }
+  const nova = Object.assign({}, c, { nome: n }); salvarComanda(nova); renderComandas();
+}
 function excluirComanda(id) {
   const c = db.extras[chaveCmd(id)]; if (!c) return;
   if ((c.itens || []).length) { alert('Tire os itens antes de excluir a comanda.'); return; }
@@ -3906,9 +3912,21 @@ function excluirComanda(id) {
   setExtra(chaveCmd(id), { id: c.id, nome: c.nome, fechada: true, cancelada: true, atualizado: new Date().toISOString() });
   atualizarComandasNaTela(); renderComandas();
 }
+let cobrandoComanda = false;   // trava contra toques repetidos enquanto a comanda carrega
 async function cobrarComanda(id) {
+  if (cobrandoComanda) return;
   if (comandaCobrando) { alert('Já tem uma comanda no carrinho. Finalize ou devolva antes.'); return; }
-  try { await puxarCatalogo(true); } catch (e) { /* sem internet: usa o que está aqui */ }
+  cobrandoComanda = true;
+  document.querySelectorAll('#cmdLista button').forEach(b => { b.disabled = true; });
+  mostrarToast('🧾 Abrindo a comanda…', null, null, 4000);
+  try {
+    // confere na planilha se a comanda ainda está aberta, mas não espera mais que 3 s
+    try { await Promise.race([puxarCatalogo(true), new Promise(r => setTimeout(r, 3000))]); } catch (e) { /* sem internet: usa o que está aqui */ }
+    if (comandaCobrando) return;
+    cobrarComandaAgora(id);
+  } finally { cobrandoComanda = false; document.querySelectorAll('#cmdLista button').forEach(b => { b.disabled = false; }); }
+}
+function cobrarComandaAgora(id) {
   const c = db.extras[chaveCmd(id)];
   if (!c || c.fechada) { alert('Essa comanda já foi cobrada ou excluída (talvez no outro celular).'); renderComandas(); atualizarComandasNaTela(); return; }
   copiaItens(c.itens).forEach(i => {
