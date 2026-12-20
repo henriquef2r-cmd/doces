@@ -3790,8 +3790,9 @@ function concluirVenda() {
   if (cmdCobrada) venda.comanda = cmdCobrada.nome;
   venda.itens.forEach(i => {
     const p = db.produtos.find(x => x.id === i.id);
-    // a planilha baixa o estoque pela venda; o produto vai só para manter o cadastro igual
-    if (p) { p.estoque = kg3(Math.max(0, p.estoque - i.qtd)); p.atualizado = new Date().toISOString(); enfileirar('produto', Object.assign({}, p, { semEstoque: true, delta: -i.qtd })); }
+    // a planilha baixa o estoque pela própria venda (baixaServidor). O produto NÃO vai junto:
+    // mandar o cadastro inteiro regravava na planilha o preço/nome/custo antigos deste aparelho.
+    if (p) { p.estoque = kg3(Math.max(0, p.estoque - i.qtd)); p.atualizado = new Date().toISOString(); }
   });
   db.vendas.push(venda);
   enfileirar('venda', venda);
@@ -4246,7 +4247,7 @@ function confirmarEstorno() {
   const motivo = $('estornoMotivo').value.trim();
   if (!motivo) { alert('Escreva o motivo.'); return; }
   v.status = 'ESTORNADA'; v.estornadaEm = new Date().toISOString(); v.motivoEstorno = motivo;
-  v.itens.forEach(i => { const p = db.produtos.find(x => x.id === i.id); if (p) { p.estoque += i.qtd; p.atualizado = v.estornadaEm; enfileirar('produto', v.baixaServidor ? Object.assign({}, p, { semEstoque: true, delta: i.qtd }) : p); } });
+  v.itens.forEach(i => { const p = db.produtos.find(x => x.id === i.id); if (p) { p.estoque += i.qtd; p.atualizado = v.estornadaEm; if (!v.baixaServidor) enfileirar('produto', p); } });   // com baixaServidor o estorno devolve o estoque na planilha; não regrava o cadastro
   enfileirar('estorno', Object.assign({ id: v.id, data: v.estornadaEm, motivo }, v.baixaServidor ? { baixaServidor: true, itens: v.itens.map(i => ({ id: i.id, qtd: i.qtd })) } : {}));
   { const pt = pontosDaVenda(v.id); Object.keys(pt).forEach(cid => { if (pt[cid].valor > 0) lancarFiado({ clienteId: cid, cliente: pt[cid].nome, tipo: 'pontos', valor: -pt[cid].valor, vendaId: v.id, obs: 'estorno' }); }); }
   db.fiado.filter(f => f.vendaId === v.id && f.tipo === 'resgate' && f.valor > 0).forEach(f => lancarFiado({ clienteId: f.clienteId, cliente: f.cliente, tipo: 'resgate', valor: -f.valor, vendaId: v.id, obs: 'estorno' }));
@@ -5143,7 +5144,7 @@ async function puxarCatalogo(forcar) {
   if (!r.ok) { if (/desconhecida/i.test(r.erro || '')) { db.config.servidorAntigo = true; salvarDB(); } throw new Error(r.erro || 'falha ao buscar o catálogo'); }
   db.config.servidorAntigo = false;
   const c = r.catalogo || {}, pend = new Set();
-  db.fila.forEach(e => { if (e.tipo === 'produto' && e.dados) pend.add(e.dados.id); if (e.tipo === 'perda' && e.dados) pend.add(e.dados.idProduto); });
+  db.fila.forEach(e => { if (e.tipo === 'produto' && e.dados) pend.add(e.dados.id); if (e.tipo === 'perda' && e.dados) pend.add(e.dados.idProduto); if ((e.tipo === 'venda' || e.tipo === 'estorno') && e.dados && Array.isArray(e.dados.itens)) e.dados.itens.forEach(i => pend.add(i.id)); });   // venda ainda não enviada: não traz o estoque velho da planilha por cima
   const noServidor = new Set((c.produtos || []).map(p => p.id));
   const vendidos = new Set(); db.vendas.forEach(v => v.itens.forEach(i => vendidos.add(i.id)));
   let mudou = 0;
