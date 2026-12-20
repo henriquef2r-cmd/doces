@@ -3359,8 +3359,17 @@ async function puxarVendasDeOutros(forcar) {
     if (!lv) {
       db.vendas.push(Object.assign({}, sv, { itens: Array.isArray(sv.itens) ? sv.itens : [], total: Number(sv.total) || 0, lucro: Number(sv.lucro) || 0, status: sv.status || 'OK', deOutroAparelho: true }));
       mudou++;
-    } else if (lv.deOutroAparelho && !pendentes.has(lv.id) && sv.status && sv.status !== lv.status) {
-      lv.status = sv.status; if (sv.estornadaEm) lv.estornadaEm = sv.estornadaEm; if (sv.motivoEstorno) lv.motivoEstorno = sv.motivoEstorno;
+    } else if (!pendentes.has(lv.id)) {
+      // correção feita na planilha (estorno, ou valor e itens acertados) vale também para venda deste aparelho
+      const difStatus = sv.status && sv.status !== lv.status, difTotal = sv.total != null && Math.abs(Number(sv.total) - Number(lv.total)) > 0.005;
+      if (!difStatus && !difTotal) return;
+      if (difStatus) { lv.status = sv.status; if (sv.estornadaEm) lv.estornadaEm = sv.estornadaEm; if (sv.motivoEstorno) lv.motivoEstorno = sv.motivoEstorno; }
+      if (difTotal) {
+        lv.total = Number(sv.total) || 0;
+        if (sv.lucro != null) lv.lucro = Number(sv.lucro) || 0;
+        if (sv.custoTotal != null) lv.custoTotal = Number(sv.custoTotal) || 0;
+        if (Array.isArray(sv.itens) && sv.itens.length) lv.itens = sv.itens;
+      }
       mudou++;
     }
   });
