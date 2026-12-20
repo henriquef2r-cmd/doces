@@ -5416,7 +5416,7 @@ async function registrarPerda() {
   const perda = { id: novoId('PD'), data: new Date().toISOString(), idProduto: p.id, produto: p.nome, qtd, custo: p.custo || 0, motivo };
   p.estoque = Math.max(0, p.estoque - qtd); p.atualizado = perda.data;
   db.perdas.push(perda); db.perdas = db.perdas.slice(-500);
-  enfileirar('produto', Object.assign({}, p, { semEstoque: true, delta: -qtd })); enfileirar('perda', perda);
+  enfileirar('perda', perda);   // a planilha baixa o estoque pelo próprio evento da perda; o produto não vai junto para não regravar preço/nome antigos
   salvarDB(); $('pdProduto').value = ''; $('pdQtd').value = '';
   mostrarMsg('pdMsg', `Perda registrada: ${qtd} × ${p.nome} (${brl(qtd * (p.custo || 0))}). Estoque agora ${p.estoque}.`, true);
   renderProdutos(); sincronizar(false);
