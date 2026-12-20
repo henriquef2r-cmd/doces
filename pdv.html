@@ -130,7 +130,7 @@
   .vcat{flex:0 0 auto;border:1px solid var(--borda);background:#fff;border-radius:20px;padding:6px 12px;font-size:12.5px;font-weight:600;color:#555;cursor:pointer;}
   .vcat.on{background:var(--azul);color:#fff;border-color:var(--azul);}
   .menu-mais{position:relative;}
-  .menu-mais>summary{list-style:none;display:inline-block;}
+  .menu-mais>summary{list-style:none;display:inline-flex;align-items:center;min-height:44px;background:#eee;color:#333;padding:10px 16px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;}
   .menu-mais>summary::-webkit-details-marker{display:none;}
   .menu-mais-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:#fff;border:1px solid var(--borda);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px;}
   .menu-mais-lista button{text-align:left;}
@@ -342,7 +342,7 @@
       <div id="produtosVazio" class="vazio">Nenhum produto cadastrado ainda.</div>
     </div>
     <details class="card dobra" id="cardFormProduto">
-      <summary><h2 id="tituloFormProduto">Cadastrar produto</h2></summary>
+      <summary><h2 id="tituloFormProduto">➕ Cadastrar produto</h2></summary>
       <input type="hidden" id="produtoEditandoId">
       <div class="grid4">
         <div class="campo"><label>Código de barras / QR</label><div style="display:flex;gap:6px;"><input id="pCodigo" placeholder="passe a pistola, use a câmera ou deixe vazio"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pCodigo')" title="Ler com a câmera">📷</button></div></div>
@@ -4233,7 +4233,7 @@ function limparFormProduto() {
   ['pCodigo', 'pNome', 'pPreco', 'pCusto', 'pEstoque', 'pCategoria', 'pValidade', 'pFornecedor', 'pCodigoCaixa', 'pUnidadesCaixa', 'pPromoPreco', 'pPromoAte', 'pLeveQtd', 'pLevePreco'].forEach(id => $(id).value = '');
   $('pAtalho').checked = false; $('pPorPeso').checked = false; $('pOcultar').checked = false; $('avisoMargem').innerHTML = '';
   $('pMinimo').value = 5;
-  $('tituloFormProduto').textContent = 'Cadastrar produto';
+  $('tituloFormProduto').textContent = '➕ Cadastrar produto';
 }
 function diasAte(dataStr) { if (!dataStr) return null; return Math.ceil((new Date(dataStr + 'T00:00:00') - new Date().setHours(0, 0, 0, 0)) / 86400000); }
 
@@ -5556,8 +5556,7 @@ function renderPainelDia() {
   const pico = Object.keys(horas).sort((a, b) => horas[b] - horas[a])[0];
   const repor = produtosAtivos().filter(p => p.estoque <= (Number(p.minimo) || 0)).length, vence = produtosAtivos().filter(p => { const d = diasAte(validadeDe(p)); return d !== null && d <= 15 && p.estoque > 0; }).length;
   const fiado = clientesFiado().reduce((s, c) => s + Math.max(c.saldo, 0), 0);
-  $('tilesHoje').innerHTML = [['Vendas hoje', vh.length], ['Receita', brl(rec)], ['Lucro' + (tx ? ' (já sem taxas)' : ''), brl(luc)], ['Ticket médio', brl(vh.length ? rec / vh.length : 0)],
-    ['Hora de pico', pico != null ? pico + 'h' : '—'], ['Fiado em aberto', brl(fiado)], ['Para repor', repor], ['Vencendo (15 dias)', vence]]
+  $('tilesHoje').innerHTML = [['Vendas hoje', vh.length], ['Receita', brl(rec)], ['Lucro' + (tx ? ' (já sem taxas)' : ''), brl(luc)], ['Para repor', repor]]
     .map(t => `<div class="tile"><div class="label">${t[0]}</div><div class="valor">${t[1]}</div></div>`).join('');
   const ops = {}; vh.forEach(v => { if (v.operador) ops[v.operador] = (ops[v.operador] || 0) + v.total; });
   $('hojeOperadores').textContent = Object.keys(ops).length ? 'Por operador: ' + Object.keys(ops).map(k => `${k} ${brl(ops[k])}`).join(' · ') : '';
