@@ -5585,7 +5585,7 @@ function vendidoNoPeriodo(dias) {
 }
 function listaCompras() {
   const g = paraBase(vendidoNoPeriodo(14)), g7 = paraBase(vendidoNoPeriodo(7));
-  return produtosAtivos().filter(p => !ligacaoDe(p.id)).filter(p => p.estoque <= (Number(p.minimo) || 0) || (g[p.id] || 0) > p.estoque).map(p => {
+  return produtosAtivos().filter(p => !ligacaoDe(p.id)).filter(p => (Number(p.minimo) > 0 && p.estoque <= Number(p.minimo)) || (g[p.id] || 0) > p.estoque).map(p => {   // mínimo 0 (ex.: produção própria): só entra se está vendendo mais do que tem
     let q = Math.max((Number(p.minimo) || 0) * 2 - p.estoque, (g[p.id] || 0) - p.estoque, 1);
     const cx = Number(p.unidadesCaixa) || 0, caixas = cx > 1 ? Math.ceil(q / cx) : 0; if (caixas) q = caixas * cx;
     const porDia = (g[p.id] || 0) / 14, dura = porDia > 0 ? Math.floor(p.estoque / porDia) : null;
