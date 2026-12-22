@@ -3698,7 +3698,8 @@ function horarioDe(p) {
 function promoAtiva(p) { return promoFixa(p) || !!horarioDe(p); }
 function precoUnit(p) { const h = horarioDe(p), f = promoFixa(p) ? Number(p.promoPreco) : Number(p.preco); return h && h.preco < f ? h.preco : f; }
 function rotuloPromo(p) { const h = horarioDe(p); return h && h.preco === precoUnit(p) ? h.h.nome : 'promoção'; }
-function temLeve(p) { return !!p && Number(p.leveQtd) > 1 && Number(p.levePreco) > 0; }
+// "leve N por R$ X" só vale (e só aparece) quando sai mais barato que N avulsos; um preço mudado depois deixava a promoção mais cara
+function temLeve(p) { return !!p && Number(p.leveQtd) > 1 && Number(p.levePreco) > 0 && Number(p.levePreco) < Number(p.leveQtd) * Number(p.preco) - 0.001; }
 function calcLinhaBase(p, i, qtd) {
   if (!(qtd > 0)) return { total: 0, regra: '' };
   let total = r2(precoUnit(p) * qtd), regra = promoAtiva(p) ? rotuloPromo(p) : '';
@@ -4164,6 +4165,7 @@ function salvarProduto() {
   if (!codigo && atalho && nome) { $('pCodigo').value = codigoProvisorio(); return salvarProduto(); }
   if ((leveQtd && !levePreco) || (!leveQtd && levePreco) || (leveQtd && leveQtd < 2)) { mostrarMsg('msgProduto', 'Preço por quantidade: informe as duas partes (ex: leve 3 por R$ 2,00). Leve a partir de 2.', false); return; }
   if (promoPreco && promoPreco >= preco) { mostrarMsg('msgProduto', 'O preço promocional precisa ser menor que o preço normal.', false); return; }
+  if (leveQtd && levePreco && levePreco >= leveQtd * preco - 0.001) { mostrarMsg('msgProduto', `"Leve ${leveQtd} por ${brl(levePreco)}" sai igual ou mais caro que ${leveQtd} avulsos (${brl(leveQtd * preco)}). Baixe o valor do "leve" ou apague as duas partes.`, false); return; }
   const avisos = avisosMargem({ preco, custo, promoPreco, leveQtd, levePreco });
   if (avisos.length && !confirm('⚠️ Margem baixa:\n\n' + avisos.join('\n') + '\n\nSalvar assim mesmo?')) return;
   if (codigoCaixa && !unidadesCaixa) { mostrarMsg('msgProduto', 'Informe quantas unidades vêm na caixa fechada.', false); return; }

@@ -92,6 +92,9 @@ function iniciar() {
 }
 function mostrarAviso(t) { var a = document.getElementById('aviso'); a.textContent = t; a.style.display = 'block'; }
 function usar(d) {
+  // "leve N por" e combo só aparecem quando saem mais baratos que comprar avulso (um preço mudado depois deixava a promoção mais cara)
+  (d.itens || []).forEach(function (i) { if (i.leve && !(Number(i.leve.preco) < Number(i.leve.qtd) * Number(i.preco) - 0.001)) delete i.leve; });
+  d.combos = (d.combos || []).filter(function (c) { return Number(c.preco) < Number(c.normal) - 0.001; });
   D = d; document.getElementById('hLoja').textContent = d.loja || 'Bomboniere';
   document.title = 'Bomboniere · ' + (d.loja || '');
   if (!d.ativo) { document.getElementById('lista').innerHTML = '<div class="vazio"><b>Catálogo em breve</b><br>Estamos preparando a lista de produtos.' + (d.whatsLoja ? '<br><br><a href="https://wa.me/55' + d.whatsLoja.replace(/^55/, '') + '" style="color:var(--azul);font-weight:700">Fale com a loja no WhatsApp</a>' : '') + '</div>'; return; }
