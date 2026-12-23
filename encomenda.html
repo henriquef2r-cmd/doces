@@ -154,7 +154,8 @@
   <section id="e3" class="oculto">
     <h2>🧾 Resumo</h2>
     <div class="card" id="resumo"></div>
-    <h2>💳 Como quer pagar o sinal?</h2>
+    <div id="boxQuanto"></div>
+    <h2 id="tituloFormas">💳 Como quer pagar?</h2>
     <div id="formas"></div>
     <div class="card" style="margin-top:8px;">
       <div class="muted" id="politica"></div>
@@ -2487,7 +2488,7 @@ var carrinho = {};          // id -> qtd
 var saborKit = {};          // id do kit -> id do bolo escolhido
 var montados = [];          // bolos montados: { massa, recheios: [], kg }
 var MONT = { massa: '', recheios: [], frutas: [], kg: 0 };
-var esc_ = { data: '', horario: '', modo: 'retirada', forma: '' };
+var esc_ = { data: '', horario: '', modo: 'retirada', forma: '', quanto: 'sinal' };
 var etapa = 1;
 var FOTO = null;   // { tipo, base64 } já reduzida no celular antes de enviar
 function lerFoto(inp) {
@@ -3089,13 +3090,18 @@ function totalPedido() {
   return Math.round(t * 100) / 100;
 }
 function sinalPedido() { return Math.round(totalPedido() * C.sinalPct) / 100; }
+// pagar tudo agora: só no Pix, porque o link do cartão é montado pela planilha com o valor do sinal
+function podePagarTotal() { return !!C.aceitaPix && C.sinalPct < 100 && totalPedido() > sinalPedido(); }
+function pagaTotal() { return esc_.quanto === 'total' && podePagarTotal(); }
+function valorAgora() { return pagaTotal() ? totalPedido() : valorSinalForma(esc_.forma); }
+var MARCA_TOTAL = 'Vai pagar o valor total no Pix';
 
 function atualizarBarra() {
   renderDicaDesconto();
   var k = chave();
   $('barraTotal').textContent = brl(totalPedido());
-  $('barraRotulo').textContent = k === 'pagar' && esc_.forma ? 'Sinal agora' : 'Total';
-  if (k === 'pagar' && esc_.forma) $('barraTotal').textContent = brl(valorSinalForma(esc_.forma));
+  $('barraRotulo').textContent = k === 'pagar' && esc_.forma ? (pagaTotal() ? 'Pagar agora' : 'Sinal agora') : 'Total';
+  if (k === 'pagar' && esc_.forma) $('barraTotal').textContent = brl(valorAgora());
   $('btnVoltar').classList.toggle('oculto', passo === 0);
   var vazio = TIPO !== 'doces' && ((k === 'doces' && !temNaPagina('doces')) || (k === 'topo' && !temNaPagina('topo')));
   $('btnAvancar').textContent = k === 'pagar' ? 'Fazer pedido' : vazio ? 'Pular' : 'Continuar';
@@ -3161,18 +3167,28 @@ function renderEtapa3() {
   $('resumo').innerHTML = linhas +
     '<div class="linha total"><span>Total</span><span>' + brl(totalPedido()) + '</span></div>' +
     (kgBolo() ? '<div class="muted" style="margin:-2px 0 6px;">🍰 ' + num(kgBolo()) + ' kg de bolo ' + fatiasTexto(fatiasTotais(), 1) + '</div>' : '') +
+    (pagaTotal() ? '<div class="linha destaque"><span>Pagar agora (valor total)</span><span>' + brl(totalPedido()) + '</span></div>' +
+      '<div class="linha"><span>Restante na ' + (esc_.modo === 'entrega' ? 'entrega' : 'retirada') + '</span><span>' + brl(0) + '</span></div>' :
     '<div class="linha destaque"><span>Sinal agora (' + C.sinalPct + '%)</span><span>' + brl(sinalPedido()) + '</span></div>' +
-    '<div class="linha"><span>Restante na ' + (esc_.modo === 'entrega' ? 'entrega' : 'retirada') + '</span><span>' + brl(totalPedido() - sinalPedido()) + '</span></div>' +
+    '<div class="linha"><span>Restante na ' + (esc_.modo === 'entrega' ? 'entrega' : 'retirada') + '</span><span>' + brl(totalPedido() - sinalPedido()) + '</span></div>') +
     '<div class="muted" style="margin-top:8px;">📅 ' + esc(dataLonga(esc_.data)) + ' às ' + esc(esc_.horario) + ' · ' + (esc_.modo === 'entrega' ? 'entrega' : 'retirada') + '</div>';
+  if (!podePagarTotal()) esc_.quanto = 'sinal';
+  if (pagaTotal()) esc_.forma = 'pix';
   if (!esc_.forma || (esc_.forma === 'pix' && !C.aceitaPix) || (esc_.forma === 'cartao' && !C.aceitaCartao)) esc_.forma = C.aceitaPix ? 'pix' : C.aceitaCartao ? 'cartao' : '';
+  var lugar = esc_.modo === 'entrega' ? 'entrega' : 'retirada';
+  $('boxQuanto').innerHTML = !podePagarTotal() ? '' : '<h2>💰 Quanto quer pagar agora?</h2>' +
+    '<label class="opcao' + (!pagaTotal() ? ' on' : '') + '"><input type="radio" name="quanto" ' + (!pagaTotal() ? 'checked' : '') + ' onchange="escolherQuanto(\'sinal\')"><div><b>Só o sinal (' + C.sinalPct + '%) · ' + brl(sinalPedido()) + '</b><div class="muted">O restante, ' + brl(totalPedido() - sinalPedido()) + ', você paga na ' + lugar + '.</div></div></label>' +
+    '<label class="opcao' + (pagaTotal() ? ' on' : '') + '"><input type="radio" name="quanto" ' + (pagaTotal() ? 'checked' : '') + ' onchange="escolherQuanto(\'total\')"><div><b>O valor total · ' + brl(totalPedido()) + '</b><div class="muted">Fica tudo pago e não falta nada na ' + lugar + '. Só no Pix.</div></div></label>';
+  $('tituloFormas').textContent = pagaTotal() ? '💳 Pagamento do valor total' : '💳 Como quer pagar o sinal?';
   var f = '';
-  if (C.aceitaPix) f += '<label class="opcao' + (esc_.forma === 'pix' ? ' on' : '') + '"><input type="radio" name="forma" ' + (esc_.forma === 'pix' ? 'checked' : '') + ' onchange="escolherForma(\'pix\')"><div><b>Pix · ' + brl(valorSinalForma('pix')) + '</b><div class="muted">QR Code e copia e cola na próxima tela.</div></div></label>';
-  if (C.aceitaCartao) f += '<label class="opcao' + (esc_.forma === 'cartao' ? ' on' : '') + '"><input type="radio" name="forma" ' + (esc_.forma === 'cartao' ? 'checked' : '') + ' onchange="escolherForma(\'cartao\')"><div><b>Cartão de crédito · ' + brl(valorSinalForma('cartao')) + '</b><div class="muted">' +
+  if (C.aceitaPix) f += '<label class="opcao' + (esc_.forma === 'pix' ? ' on' : '') + '"><input type="radio" name="forma" ' + (esc_.forma === 'pix' ? 'checked' : '') + ' onchange="escolherForma(\'pix\')"><div><b>Pix · ' + brl(pagaTotal() ? totalPedido() : valorSinalForma('pix')) + '</b><div class="muted">QR Code e copia e cola na próxima tela.</div></div></label>';
+  if (C.aceitaCartao && !pagaTotal()) f += '<label class="opcao' + (esc_.forma === 'cartao' ? ' on' : '') + '"><input type="radio" name="forma" ' + (esc_.forma === 'cartao' ? 'checked' : '') + ' onchange="escolherForma(\'cartao\')"><div><b>Cartão de crédito · ' + brl(valorSinalForma('cartao')) + '</b><div class="muted">' +
     (C.taxaCartao ? 'Inclui ' + num(C.taxaCartao) + '% de taxa do cartão. ' : '') + 'Pelo Mercado Pago, com opção de parcelar (o valor das parcelas aparece lá).</div></div></label>';
   $('formas').innerHTML = f || '<div class="erro">Pagamento indisponível no momento. Fale com a loja.</div>';
   $('politica').textContent = C.politica;
 }
 function escolherForma(f) { esc_.forma = f; renderEtapa3(); atualizarBarra(); }
+function escolherQuanto(q) { esc_.quanto = q; renderEtapa3(); atualizarBarra(); }
 
 function enviarPedido() {
   limparErro('erro3');
@@ -3185,11 +3201,13 @@ function enviarPedido() {
     // bolo comum vai sem tipo: assim a planilha não pede mais o estilo (alto/baixo), que saiu da página
     tipoBolo: TIPO === 'comum' ? '' : TIPO, andar: TIPO === 'andar' ? { kg: ANDAR.kg, baixo: ANDAR.baixo, cima: ANDAR.cima } : null,
     data: esc_.data, horario: esc_.horario, modo: esc_.modo, endereco: $('endereco').value,
-    nome: $('nome').value, whats: $('whats').value, obs: $('obs').value, forma: esc_.forma, aceite: true, foto: FOTO,
+    nome: $('nome').value, whats: $('whats').value, forma: esc_.forma, aceite: true, foto: FOTO,
+    // a escolha de pagar tudo vai nas observações, para a loja ver no app de encomendas
+    obs: pagaTotal() ? ($('obs').value.trim() ? $('obs').value.trim() + '\n' : '') + '💰 ' + MARCA_TOTAL + ' (' + brl(totalPedido()) + ').' : $('obs').value,
   }]).then(function (r) {
     TOKEN = r.token;
     history.replaceState(null, '', '?s=' + Q.get('s') + '&t=' + r.token);
-    try { localStorage.setItem('ultimo_pedido', location.href); } catch (e) {}
+    try { localStorage.setItem('ultimo_pedido', location.href); localStorage.setItem('quanto_' + r.token, pagaTotal() ? 'total' : 'sinal'); } catch (e) {}
     if (esc_.forma === 'cartao') return pagarCartao(true);
     abrirPedido();
   }).catch(function (e) { b.disabled = false; atualizarBarra(); mostrarErro('erro3', e.message); });
@@ -3212,6 +3230,7 @@ function passoAtual(p) {
 }
 
 function renderPedido(p) {
+  ULTIMO = p;
   $('carregando').classList.add('oculto');
   $('hLoja').textContent = '🎂 ' + p.loja;
   $('hSub').textContent = 'Pedido ' + p.id + ' · ' + p.nome;
@@ -3222,27 +3241,39 @@ function renderPedido(p) {
     h += '<div class="card"><div class="status">' + PASSOS.map(function (s, i) { return '<div class="' + (i <= at ? 'on' : '') + '"><i></i>' + s + '</div>'; }).join('') + '</div></div>';
   }
   var dev = p.devido;
+  // pagar o total em vez do sinal: o Pix é refeito aqui com o valor total (mesma chave, mesmo pedido)
+  var podeTotal = dev && dev.tipo === 'sinal' && !dev.informado && p.total > dev.valor && p.pix && !!pixComValor(p.pix.codigo, p.total);
+  var tot = dev && dev.tipo === 'sinal' && quantoPedido(p) === 'total' && (dev.informado || podeTotal);
+  var valorDev = dev ? (tot ? p.total : dev.valor) : 0;
   if (dev && dev.valor > 0 && p.status !== 'Cancelado') {
-    h += '<div class="card"><b style="font-size:16px;">' + (dev.tipo === 'sinal' ? '💰 Pague o sinal para garantir a data' : '💰 Saldo do pedido') + '</b>';
-    if (dev.informado) h += '<div class="ok">Recebemos seu aviso de Pix de ' + brl(dev.valor) + '. A loja vai conferir e o status muda aqui.</div>';
+    h += '<div class="card"><b style="font-size:16px;">' + (dev.tipo === 'sinal' ? (tot ? '💰 Pague o pedido para garantir a data' : '💰 Pague o sinal para garantir a data') : '💰 Saldo do pedido') + '</b>';
+    if (dev.informado) h += '<div class="ok">Recebemos seu aviso de Pix de ' + brl(valorDev) + '. A loja vai conferir e o status muda aqui.</div>';
     else {
-      h += '<div style="font-size:26px;font-weight:800;color:var(--azul);margin:8px 0 2px;">' + brl(dev.valor) + '</div>';
+      if (podeTotal) h += '<div class="escolha-pg" style="display:flex;gap:6px;margin-top:10px;">' +
+        '<button class="btn' + (tot ? ' sec' : '') + '" style="flex:1;padding:9px 6px;font-size:13px;" onclick="mudarQuanto(\'sinal\')">Só o sinal<br><b>' + brl(dev.valor) + '</b></button>' +
+        '<button class="btn' + (tot ? '' : ' sec') + '" style="flex:1;padding:9px 6px;font-size:13px;" onclick="mudarQuanto(\'total\')">Valor total<br><b>' + brl(p.total) + '</b></button></div>';
+      h += '<div style="font-size:26px;font-weight:800;color:var(--azul);margin:8px 0 2px;">' + brl(valorDev) + '</div>';
       if (dev.tipo === 'sinal' && p.expiraEm) h += '<div class="muted">A data fica reservada até ' + esc(p.expiraEm) + '.</div>';
+      if (tot) h += '<div class="muted">Pagando o total, não falta nada na ' + (p.modo === 'Entrega' ? 'entrega' : 'retirada') + '.</div>';
+      else if (dev.tipo === 'sinal' && p.total > dev.valor) h += '<div class="muted">O restante, ' + brl(p.total - dev.valor) + ', você paga na ' + (p.modo === 'Entrega' ? 'entrega' : 'retirada') + '.</div>';
       if (dev.tipo === 'saldo') h += '<div class="muted">Pode pagar agora ou na ' + (p.modo === 'Entrega' ? 'entrega' : 'retirada') + '.</div>';
       if (p.pix) {
-        h += '<div class="qr">' + svgQr(p.pix.codigo) + '</div><label>Pix copia e cola</label><div class="copia" id="pixCod">' + esc(p.pix.codigo) + '</div>' +
+        var codPix = tot ? pixComValor(p.pix.codigo, p.total) : p.pix.codigo;
+        h += '<div class="qr">' + svgQr(codPix) + '</div><label>Pix copia e cola</label><div class="copia" id="pixCod">' + esc(codPix) + '</div>' +
           '<button class="btn sec" style="margin-top:8px;" onclick="copiarPix()">Copiar código Pix</button>' +
           '<label style="margin-top:12px;">Comprovante do Pix (opcional, ajuda a confirmar mais rápido)</label><input type="file" id="compArq" accept="image/*" onchange="lerComprovante(this)">' +
           '<div class="foto-prev oculto" id="compPrev"><img id="compImg" alt=""><span class="muted">Comprovante anexado.</span></div>' +
           '<button class="btn" style="margin-top:8px;" onclick="informarPix(this)">Já fiz o Pix</button>';
       }
-      if (p.aceitaCartao) h += '<button class="btn sec" style="margin-top:8px;" onclick="pagarCartao(false,this)">Pagar com cartão de crédito' + (p.taxaCartao ? ' (' + brl(Math.round(dev.valor * (1 + p.taxaCartao / 100) * 100) / 100) + ')' : '') + '</button>';
+      if (p.aceitaCartao && !tot) h += '<button class="btn sec" style="margin-top:8px;" onclick="pagarCartao(false,this)">Pagar com cartão de crédito' + (p.taxaCartao ? ' (' + brl(Math.round(dev.valor * (1 + p.taxaCartao / 100) * 100) / 100) + ')' : '') + '</button>';
     }
+      if (p.aceitaCartao && tot) h += '<div class="muted" style="margin-top:8px;">O valor total é só no Pix. No cartão, escolha "Só o sinal".</div>';
     h += '<div id="erroPg" class="erro oculto"></div></div>';
   } else if (p.situacao === 'Pago') h += '<div class="ok">✅ Pedido totalmente pago. Obrigado!</div>';
   h += '<div class="card"><b>Seu pedido</b><div class="muted" style="white-space:pre-line;margin-top:6px;font-size:13.5px;color:#4a433e;">' + esc(p.itens) + '</div>' +
     '<div class="linha total" style="margin-top:8px;"><span>Total</span><span>' + brl(p.total) + '</span></div>' +
-    '<div class="linha"><span>Sinal (' + (p.situacao && ['Sinal pago', 'Pix do saldo informado', 'Pago'].indexOf(p.situacao) >= 0 ? 'pago' : 'a pagar') + ')</span><span>' + brl(p.sinal) + '</span></div>' +
+    (tot ? '<div class="linha"><span>A pagar agora (valor total)</span><span>' + brl(p.total) + '</span></div>' :
+    '<div class="linha"><span>Sinal (' + (p.situacao && ['Sinal pago', 'Pix do saldo informado', 'Pago'].indexOf(p.situacao) >= 0 ? 'pago' : 'a pagar') + ')</span><span>' + brl(p.sinal) + '</span></div>') +
     '<div class="muted" style="margin-top:8px;">📅 ' + (p.data ? esc(dataLonga(p.data)) : '') + (p.horario ? ' às ' + esc(p.horario) : '') + '<br>📍 ' +
     (p.modo === 'Entrega' ? 'Entrega: ' + esc(p.endereco) : 'Retirada: ' + esc(p.enderecoRetirada)) + (p.obs ? '<br>📝 ' + esc(p.obs) : '') + '</div></div>';
   if (p.avaliacao) h += '<div class="card" style="text-align:center;"><b>Gostou? 💛</b><div class="muted" style="margin:4px 0 10px;">Sua avaliação ajuda muito a loja.</div><a class="btn" target="_blank" href="' + esc(p.avaliacao) + '">⭐ Avaliar no Google</a></div>';
@@ -3253,6 +3284,47 @@ function renderPedido(p) {
   $('ePedido').classList.remove('oculto');
   window.scrollTo(0, 0);
 }
+
+// ── Pix com outro valor: troca o campo 54 (valor) do código da loja e refaz o CRC ──
+function crc16Pix(t) {
+  var c = 0xFFFF;
+  for (var i = 0; i < t.length; i++) {
+    c ^= t.charCodeAt(i) << 8;
+    for (var j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF;
+  }
+  return ('0000' + c.toString(16).toUpperCase()).slice(-4);
+}
+function lerTLV(t) {
+  var out = [], i = 0;
+  while (i < t.length) {
+    var id = t.substr(i, 2), n = parseInt(t.substr(i + 2, 2), 10);
+    if (!/^\d\d$/.test(id) || isNaN(n) || i + 4 + n > t.length) return null;
+    out.push({ id: id, v: t.substr(i + 4, n) }); i += 4 + n;
+  }
+  return out;
+}
+function pixComValor(cod, valor) {
+  cod = String(cod || '').trim();
+  if (!/6304[0-9A-Fa-f]{4}$/.test(cod) || crc16Pix(cod.slice(0, -4)) !== cod.slice(-4).toUpperCase()) return '';
+  var L = lerTLV(cod.slice(0, -8));
+  if (!L) return '';
+  var conta = L.filter(function (x) { return x.id === '26'; })[0], sub = conta && lerTLV(conta.v);
+  // só Pix estático (com a chave); Pix com link de cobrança tem o valor fixado pelo banco
+  if (!sub || !sub.some(function (x) { return x.id === '01'; }) || sub.some(function (x) { return x.id === '25'; })) return '';
+  var v = (Math.round(Number(valor) * 100) / 100).toFixed(2);
+  if (!(Number(v) > 0) || v.length > 13) return '';
+  L = L.filter(function (x) { return x.id !== '54'; });
+  var pos = 0; L.forEach(function (x, k) { if (Number(x.id) < 54) pos = k + 1; });
+  L.splice(pos, 0, { id: '54', v: v });
+  var base = L.map(function (x) { return x.id + ('0' + x.v.length).slice(-2) + x.v; }).join('') + '6304';
+  return base + crc16Pix(base);
+}
+function quantoPedido(p) {
+  try { var q = localStorage.getItem('quanto_' + TOKEN); if (q) return q; } catch (e) {}
+  return String(p.obs || '').indexOf(MARCA_TOTAL) >= 0 ? 'total' : 'sinal';
+}
+var ULTIMO = null;
+function mudarQuanto(q) { try { localStorage.setItem('quanto_' + TOKEN, q); } catch (e) {} if (ULTIMO) renderPedido(ULTIMO); }
 
 function svgQr(t) { var q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag(5, 2); }
 function copiarPix() {
