@@ -60,6 +60,12 @@
   .ajuda{font-size:12px;color:#666;line-height:1.55;}
   tr.estornada td{color:#aaa;text-decoration:line-through;}
   .atalhos{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin-top:4px;}
+  .acats{position:sticky;top:0;z-index:5;background:#fff;padding:6px 0 8px;margin-bottom:2px;}
+  .vcat .n{display:inline-block;margin-left:5px;font-size:11px;font-weight:700;opacity:.7;}
+  .agrupo{margin-top:12px;}
+  .agrupo:first-child{margin-top:2px;}
+  .agrupo h3{margin:0 0 6px;font-size:13px;font-weight:800;color:#555;display:flex;align-items:center;gap:6px;border-bottom:1px solid #eee;padding-bottom:4px;}
+  .agrupo h3 small{font-weight:600;color:#999;font-size:11.5px;}
   .atalho{border:1.5px solid var(--borda);background:#fff;border-radius:10px;padding:10px 6px;font-size:13px;font-weight:700;color:#333;cursor:pointer;text-align:center;line-height:1.25;position:relative;}
   .atalho:hover{border-color:var(--azul);background:var(--azul-claro);}
   .atalho small{display:block;font-weight:600;color:var(--azul);font-size:12px;margin-top:3px;}
@@ -270,8 +276,9 @@
             </div>
             <div id="msgCaixa" class="msg"></div>
             <div id="boxAtalhos" style="display:none;margin-top:6px;">
-              <label>⚡ Botões rápidos (produtos soltos, sem código)</label>
-              <div class="atalhos" id="atalhos"></div>
+              <label>⚡ Botões rápidos</label>
+              <div class="vcats acats" id="atalhoCats"></div>
+              <div id="atalhos"></div>
             </div>
           </div>
 
@@ -3635,13 +3642,50 @@ function adicionarPorCodigo(codigo) {
   if (a.mult > 1) mostrarMsg('msgCaixa', `Caixa fechada: ${a.mult} unidades de ${a.p.nome}.`, true);
 }
 
+// botões rápidos separados por categoria: abas no topo (Todos + cada categoria) e, em "Todos", um bloco por categoria
+let atalhoCat = 'Todos';
+const ICONES_CAT = [['box cake', '🎂'], ['bolo no pote', '🍰'], ['bolo mini', '🧁'], ['bolo', '🎂'], ['cesta', '🎁'], ['natal', '🎄'], ['salgadinho', '🍿'], ['salgado', '🥟'], ['suco', '🧃'], ['bebida', '🥤'], ['refri', '🥤'], ['cafe', '☕'], ['chocolate', '🍫'], ['bala', '🍬'], ['chiclete', '🍬'], ['doce', '🍮'], ['adiciona', '🕯️']];
+function semAcento(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+function iconeCat(c) { const n = semAcento(c); const m = ICONES_CAT.find(([k]) => n.includes(k)); return m ? m[1] : '🏷️'; }
+// dentro da categoria o botão mostra só o que muda ("Bolo no pote maracujá" vira "Maracujá")
+function nomeNoGrupo(nome, cat) {
+  const n = [...String(nome)].map(semAcento).join(''), c = semAcento(cat);
+  const pref = [c, c.replace(/s$/, '')].filter(Boolean);
+  for (const p of pref) {
+    for (const ligacao of [' de ', ' ']) {
+      const k = p + ligacao;
+      if (n.startsWith(k) && n.length > k.length + 1) { const r = String(nome).slice(k.length).trim(); return r.charAt(0).toLocaleUpperCase('pt-BR') + r.slice(1); }
+    }
+  }
+  return nome;
+}
+function botaoAtalho(p, cat) {
+  const tag = promoAtiva(p) ? 'promo' : temLeve(p) ? textoLeve(p) : '';
+  const nome = cat ? nomeNoGrupo(p.nome, cat) : p.nome;
+  return `<button class="atalho" ${p.estoque > 0 || regras().venderSemEstoque ? `title="${esc(p.nome)}"` : 'disabled title="Sem estoque no sistema"'} onclick="adicionarAoCarrinho(db.produtos.find(x=>x.id==='${p.id}'))">${tag ? `<span class="tag">${esc(tag)}</span>` : ''}${esc(nome)}<small>${brl(precoUnit(p))}</small></button>`;
+}
 function renderAtalhos() {
-  const lista = produtosAVenda().filter(p => p.atalho).sort((a, b) => a.nome.localeCompare(b.nome));
+  const lista = produtosAVenda().filter(p => p.atalho).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   $('boxAtalhos').style.display = lista.length ? 'block' : 'none';
-  $('atalhos').innerHTML = lista.map(p => {
-    const tag = promoAtiva(p) ? 'promo' : temLeve(p) ? textoLeve(p) : '';
-    return `<button class="atalho" ${p.estoque > 0 || regras().venderSemEstoque ? '' : 'disabled title="Sem estoque no sistema"'} onclick="adicionarAoCarrinho(db.produtos.find(x=>x.id==='${p.id}'))">${tag ? `<span class="tag">${esc(tag)}</span>` : ''}${esc(p.nome)}<small>${brl(precoUnit(p))}</small></button>`;
-  }).join('');
+  const catDe = p => p.categoria || 'Outros';
+  const grupos = {};
+  lista.forEach(p => { (grupos[catDe(p)] = grupos[catDe(p)] || []).push(p); });
+  const cats = Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (atalhoCat !== 'Todos' && !grupos[atalhoCat]) atalhoCat = 'Todos';
+  const boxCats = $('atalhoCats');
+  if (!boxCats.dataset.ligado) {
+    boxCats.dataset.ligado = '1';
+    boxCats.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return; atalhoCat = b.dataset.cat; renderAtalhos(); const box = $('boxAtalhos'); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  }
+  const sl = boxCats.scrollLeft;
+  boxCats.style.display = cats.length > 1 ? '' : 'none';
+  boxCats.innerHTML = cats.length > 1 ? [`<button type="button" class="vcat${atalhoCat === 'Todos' ? ' on' : ''}" data-cat="Todos">Todos<span class="n">${lista.length}</span></button>`]
+    .concat(cats.map(c => `<button type="button" class="vcat${c === atalhoCat ? ' on' : ''}" data-cat="${esc(c)}">${iconeCat(c)} ${esc(c)}<span class="n">${grupos[c].length}</span></button>`)).join('') : '';
+  boxCats.scrollLeft = sl;
+  const mostrar = atalhoCat === 'Todos' ? cats : [atalhoCat];
+  $('atalhos').innerHTML = cats.length > 1
+    ? mostrar.map(c => `<div class="agrupo">${atalhoCat === 'Todos' ? `<h3>${iconeCat(c)} ${esc(c)} <small>${grupos[c].length}</small></h3>` : ''}<div class="atalhos">${grupos[c].map(p => botaoAtalho(p, c)).join('')}</div></div>`).join('')
+    : `<div class="atalhos">${lista.map(p => botaoAtalho(p)).join('')}</div>`;
 }
 function abrirBuscaManual() {   // agora a busca é a da vitrine (com lista na tela, sem janelinhas)
   const b = $('vitrineBusca'); if (!b) return;
@@ -5010,7 +5054,7 @@ function renderVitrine() {
   const cats = ['Todos'].concat([...new Set(todos.map(p => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')));
   if (!cats.includes(vitrineCat)) vitrineCat = 'Todos';
   const stV = $('vitrine').scrollTop, stC = $('vitrineCats').scrollLeft;
-  $('vitrineCats').innerHTML = cats.map(c => `<button type="button" class="vcat${c === vitrineCat ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+  $('vitrineCats').innerHTML = cats.map(c => `<button type="button" class="vcat${c === vitrineCat ? ' on' : ''}" data-cat="${esc(c)}">${c === 'Todos' ? '' : iconeCat(c) + ' '}${esc(c)}</button>`).join('');
   const lista = todos.filter(p => (vitrineCat === 'Todos' || p.categoria === vitrineCat) && (!q || cfNorm(p.nome).includes(q) || String(p.codigo).includes(busca) || cfNorm(p.categoria).includes(q)))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   $('vitrine').innerHTML = lista.slice(0, 150).map(p => {
