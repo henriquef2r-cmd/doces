@@ -793,6 +793,14 @@
   <input id="dinRecebido" type="number" step="0.01" inputmode="decimal" oninput="calcTroco()">
   <div class="dinbtns" id="dinbtns"></div>
   <div style="font-size:20px;font-weight:700;margin-top:10px;" id="dinTroco"></div>
+  <div id="dinGorjetaBox" style="display:none;margin-top:8px;">
+    <button type="button" id="dinBtnGorjeta" class="acao secundario" style="padding:4px 10px;" onclick="abrirGorjeta()">🙂 Cliente deixou gorjeta</button>
+    <div id="dinGorjetaCampo" style="display:none;">
+      <label>Troco que o cliente levou (R$)</label>
+      <input id="dinTrocoDado" type="number" step="0.01" inputmode="decimal" oninput="calcTroco()" placeholder="0 se deixou todo o troco">
+      <div class="ajuda" id="dinGorjeta"></div>
+    </div>
+  </div>
   <div class="botoes">
     <button class="acao secundario" onclick="fecharModal('modalDinheiro')">Voltar</button>
     <button class="acao verde" onclick="concluirVenda()">✅ Concluir</button>
@@ -3492,14 +3500,15 @@ function resumoCaixa(cx) {
   const vendasDinheiro = soma(f => f === 'Dinheiro'), vendasPix = soma(f => f === 'Pix'), vendasCartao = soma(f => String(f).startsWith('Cartão')), vendasFiado = soma(f => f === 'Fiado');
   const sangrias = (cx.sangriasLista || []).reduce((s, x) => s + x.valor, 0), reforcos = r2((cx.reforcosLista || []).reduce((s, x) => s + x.valor, 0));
   const recebFiado = r2((cx.recebimentos || []).filter(x => x.forma === 'Dinheiro').reduce((s, x) => s + x.valor, 0));
-  return { vendasDinheiro, vendasPix, vendasCartao, vendasFiado, recebFiado, sangrias, reforcos, totalVendido: r2(vendasDinheiro + vendasPix + vendasCartao + vendasFiado), esperado: r2(cx.trocoInicial + reforcos + vendasDinheiro + recebFiado - sangrias), qtd: vendas.length };
+  const gorjetas = r2(vendas.reduce((s, v) => s + (Number(v.gorjeta) || 0), 0));
+  return { vendasDinheiro, vendasPix, vendasCartao, vendasFiado, recebFiado, sangrias, reforcos, gorjetas, totalVendido: r2(vendasDinheiro + vendasPix + vendasCartao + vendasFiado), esperado: r2(cx.trocoInicial + reforcos + vendasDinheiro + gorjetas + recebFiado - sangrias), qtd: vendas.length };
 }
 
 function dadosCaixa(cx) {
   const r = resumoCaixa(cx);
   return { id: cx.id, abertura: cx.abertura, trocoInicial: cx.trocoInicial, fechamento: cx.fechamento, vendasDinheiro: r.vendasDinheiro, sangrias: r.sangrias,
     esperado: r.esperado, contado: cx.contado, diferenca: cx.diferenca, vendasPix: r.vendasPix, vendasCartao: r.vendasCartao, totalVendido: r.totalVendido,
-    obs: [cx.obs, r.vendasFiado ? `Fiado ${brl(r.vendasFiado)}` : '', ...(cx.recebimentos || []).map(x => `Recebido ${brl(x.valor)} em ${x.forma} (${x.cliente})`), ...(cx.reforcosLista || []).map(s => `Reforço de troco ${brl(s.valor)} (${s.motivo || 'dinheiro colocado na gaveta'})`), ...(cx.sangriasLista || []).map(s => `Sangria ${brl(s.valor)} (${s.motivo || 'sem motivo'})`)].filter(Boolean).join(' · ') };
+    obs: [cx.obs, r.vendasFiado ? `Fiado ${brl(r.vendasFiado)}` : '', r.gorjetas ? `Gorjetas ${brl(r.gorjetas)} (na gaveta, fora do total vendido)` : '', ...(cx.recebimentos || []).map(x => `Recebido ${brl(x.valor)} em ${x.forma} (${x.cliente})`), ...(cx.reforcosLista || []).map(s => `Reforço de troco ${brl(s.valor)} (${s.motivo || 'dinheiro colocado na gaveta'})`), ...(cx.sangriasLista || []).map(s => `Sangria ${brl(s.valor)} (${s.motivo || 'sem motivo'})`)].filter(Boolean).join(' · ') };
 }
 
 function registrarReforco() {   // dinheiro colocado na gaveta para dar troco: entra no "esperado", mas não é venda nem lucro
@@ -3536,7 +3545,14 @@ function resumoDoDia() {
   const formas = {}, aqui = { n: 0, total: 0, din: 0 }, outro = { n: 0, total: 0, din: 0 };
   vh.forEach(v => { const a = v.deOutroAparelho ? outro : aqui; a.n++; a.total = r2(a.total + v.total);
     partesDe(v).forEach(x => { const k = nomeForma(x.forma); formas[k] = r2((formas[k] || 0) + x.valor); if (x.forma === 'Dinheiro') a.din = r2(a.din + x.valor); }); });
-  return { vh, formas, aqui, outro, total: r2(aqui.total + outro.total) };
+  // gorjetas: as deste celular vêm das vendas; as do outro, dos dados do PDV ('gj_<venda>'), porque a planilha não devolve esse campo
+  const idsOk = new Set(vh.map(v => v.id));
+  const gjOutro = r2(Object.keys(db.extras).filter(k => k.startsWith('gj_')).map(k => db.extras[k])
+    .filter(g => g && g.aparelho !== aparelhoId() && new Date(g.data).toDateString() === hoje && (!db.vendas.some(v => v.id === g.id) || idsOk.has(g.id)))
+    .reduce((s, g) => s + (Number(g.valor) || 0), 0));
+  const gjAqui = r2(vh.filter(v => !v.deOutroAparelho).reduce((s, v) => s + (Number(v.gorjeta) || 0), 0));
+  aqui.gorjeta = gjAqui; outro.gorjeta = gjOutro; outro.din = r2(outro.din + gjOutro);
+  return { vh, formas, aqui, outro, gorjetas: r2(gjAqui + gjOutro), total: r2(aqui.total + outro.total) };
 }
 function abrirFecharDia() {
   if (carrinho.length) { alert('Finalize ou cancele a venda em andamento antes de fechar o dia.'); return; }
@@ -3544,6 +3560,7 @@ function abrirFecharDia() {
   const linhas = Object.keys(d.formas).sort((a, b) => (ordem.indexOf(a) + 1 || 9) - (ordem.indexOf(b) + 1 || 9)).map(k => `<tr><td>${esc(k)}</td><td style="text-align:right;">${brl(d.formas[k])}</td></tr>`).join('');
   $('fdResumo').innerHTML = d.vh.length
     ? `<table>${linhas}<tr><td><b>Total da loja hoje</b></td><td style="text-align:right;"><b>${brl(d.total)}</b></td></tr></table>
+       ${d.gorjetas ? `<p style="margin-top:6px;">🙂 Gorjetas hoje: <b>${brl(d.gorjetas)}</b> (em dinheiro, na gaveta, fora do total)</p>` : ''}
        <p class="ajuda" style="margin-top:6px;">Este celular: ${d.aqui.n} venda(s), ${brl(d.aqui.total)}${d.outro.n ? ` · outro celular: ${d.outro.n} venda(s), ${brl(d.outro.total)}` : ''}.</p>`
     : '<p>Nenhuma venda hoje.</p>';
   renderPerdasDoDia();
@@ -3579,11 +3596,11 @@ function prepararFechamento(doDia) {
   $('resumoFechamento').innerHTML = `
     ${r.qtd} venda(s) · total ${brl(r.totalVendido)}<br>
     Dinheiro ${brl(r.vendasDinheiro)} · Pix ${brl(r.vendasPix)} · Cartão ${brl(r.vendasCartao)}${r.vendasFiado ? ' · Fiado ' + brl(r.vendasFiado) : ''}<br>${r.recebFiado ? 'Fiado e encomendas recebidos em dinheiro ' + brl(r.recebFiado) + '<br>' : ''}
-    Troco inicial ${brl(cx.trocoInicial)}${r.reforcos ? ' · dinheiro colocado ' + brl(r.reforcos) : ''} · sangrias ${brl(r.sangrias)}<br>
+    Troco inicial ${brl(cx.trocoInicial)}${r.reforcos ? ' · dinheiro colocado ' + brl(r.reforcos) : ''}${r.gorjetas ? ' · gorjetas ' + brl(r.gorjetas) : ''} · sangrias ${brl(r.sangrias)}<br>
     <b>Esperado na gaveta: ${brl(r.esperado)}</b>`;
   if (fechamentoDoDia) {
     dinheiroOutros = resumoDoDia().outro.din;
-    if (dinheiroOutros > 0) $('resumoFechamento').innerHTML += `<br>+ dinheiro das vendas do outro celular hoje: ${brl(dinheiroOutros)}<br><b>Esperado na gaveta (os dois): ${brl(r2(r.esperado + dinheiroOutros))}</b>`;
+    if (dinheiroOutros > 0) $('resumoFechamento').innerHTML += `<br>+ dinheiro das vendas do outro celular hoje${resumoDoDia().outro.gorjeta ? ' (com gorjetas)' : ''}: ${brl(dinheiroOutros)}<br><b>Esperado na gaveta (os dois): ${brl(r2(r.esperado + dinheiroOutros))}</b>`;
   }
   $('fechContado').value = ''; $('fechDiferenca').textContent = ''; $('fechObs').value = '';
   abrirModal('modalFechamento');
@@ -3742,7 +3759,7 @@ function alterarQtd(id, d) {
   if (i.qtd <= 0) carrinho = carrinho.filter(x => x.id !== id);
   renderCarrinho();
 }
-function limparCarrinho() { carrinho = []; comandaCobrando = null; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0; renderCarrinho(); }
+function limparCarrinho() { carrinho = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0; renderCarrinho(); }
 
 // ── PREÇO: promoção (com data) e "leve X por R$ Y"; vale o que sair mais barato para o cliente ──
 const MARGEM_MINIMA = 25;   // % abaixo disso o cadastro avisa
@@ -3893,19 +3910,32 @@ function trocoEmNotas(valor) {
   return out;
 }
 function textoNotas(valor) { return trocoEmNotas(valor).map(x => `${x.n} × ${x.d >= 200 ? 'nota' : 'moeda'} de ${brl(x.d / 100)}`).join('  ·  '); }
+// gorjeta: parte do troco que o cliente deixou. Fica na gaveta, mas não entra no total vendido.
+function trocoEGorjeta() {
+  const r = parseFloat($('dinRecebido').value), t = valorDinheiro();
+  if (isNaN(r) || r < t - 0.001) return { troco: 0, gorjeta: 0, erro: !isNaN(r) };
+  const cheio = r2(r - t), dado = $('dinGorjetaCampo').style.display !== 'none' ? parseFloat($('dinTrocoDado').value) : NaN;
+  if (isNaN(dado) || dado >= cheio) return { troco: cheio, gorjeta: 0, cheio };
+  const d = r2(Math.max(0, dado));
+  return { troco: d, gorjeta: r2(cheio - d), cheio };
+}
+function abrirGorjeta() { $('dinBtnGorjeta').style.display = 'none'; $('dinGorjetaCampo').style.display = ''; $('dinTrocoDado').focus(); calcTroco(); }
 function calcTroco() {
   const r = parseFloat($('dinRecebido').value), t = valorDinheiro(), el = $('dinTroco');
+  $('dinGorjetaBox').style.display = !isNaN(r) && r > t + 0.001 ? '' : 'none';
   if (isNaN(r)) { el.innerHTML = ''; return; }
   if (r < t - 0.001) { el.innerHTML = `<span style="color:var(--vermelho);font-size:20px;">Faltam ${brl(t - r)}</span>`; return; }
-  const troco = r2(r - t);
+  const tg = trocoEGorjeta();
+  $('dinGorjeta').innerHTML = tg.gorjeta > 0 ? `Gorjeta: <b>${brl(tg.gorjeta)}</b> (fica na gaveta, não conta como venda)` : '';
+  const troco = tg.troco;
   el.innerHTML = troco > 0
     ? `<div style="font-size:13px;color:#666;font-weight:600;">TROCO A DAR</div><div style="font-size:40px;font-weight:900;color:var(--verde);line-height:1.1;">${brl(troco)}</div><div class="ajuda" style="font-size:12px;margin-top:2px;">${textoNotas(troco)}</div>`
     : `<span style="color:var(--verde);font-size:20px;">Valor exato: sem troco</span>`;
 }
 // depois de concluir: o troco continua na tela até você tocar em OK (o cliente ainda está esperando)
-function mostrarTroco(troco, recebido, total) {
+function mostrarTroco(troco, recebido, total, gorjeta) {
   $('trocoValor').textContent = brl(troco);
-  $('trocoInfo').textContent = `Recebido ${brl(recebido)} · Total ${brl(total)}`;
+  $('trocoInfo').textContent = `Recebido ${brl(recebido)} · Total ${brl(total)}` + (gorjeta ? ` · Gorjeta ${brl(gorjeta)}` : '');
   $('trocoNotas').textContent = textoNotas(troco);
   $('modalTroco').classList.add('aberto');   // não rouba o foco: com a pistola, o próximo código lido fecha esta tela e entra normalmente
   clearTimeout(trocoTimer); trocoTimer = setTimeout(() => $('modalTroco').classList.remove('aberto'), 60000);
@@ -3920,11 +3950,11 @@ function concluirVenda() {
   const total = totalCarrinho();
   const pa = pagamentoEmAndamento || { forma: $('formaPagamento').value };
   const partes = pa.partes || [{ forma: pa.forma, valor: total }], forma = pa.forma;
-  let troco = 0, recebidoDin = 0;
+  let troco = 0, recebidoDin = 0, gorjeta = 0;
   if (partes.some(x => x.forma === 'Dinheiro')) {
     const r = parseFloat($('dinRecebido').value), vd = valorDinheiro();
     if (!isNaN(r) && r < vd) { alert('Valor recebido menor que o total.'); return; }
-    if (!isNaN(r)) { troco = r2(r - vd); recebidoDin = r; }
+    if (!isNaN(r)) { const tg = trocoEGorjeta(); troco = tg.troco; gorjeta = tg.gorjeta; recebidoDin = r; }
     fecharModal('modalDinheiro');
   }
   const custoTotal = Math.round(carrinho.reduce((s, i) => s + i.custo * i.qtd, 0) * 100) / 100;
@@ -3939,11 +3969,12 @@ function concluirVenda() {
   if (db.config.operador && operadores().length) venda.operador = db.config.operador;
   if (premioUsado) venda.premio = premioUsado;
   if (taxa) venda.taxa = taxa;
-  if (troco) { venda.troco = troco; venda.recebido = recebidoDin; }
+  if (troco || gorjeta) { venda.troco = troco; venda.recebido = recebidoDin; }
+  if (gorjeta) venda.gorjeta = gorjeta;
   if (partes.length > 1) venda.pagamentos = partes;
   if (cli) venda.cliente = { id: cli.id, nome: cli.nome };
-  const cmdCobrada = comandaCobrando ? db.extras['cmd_' + comandaCobrando] : null;
-  if (cmdCobrada) venda.comanda = cmdCobrada.nome;
+  const cmdsCobradas = comandasNaCobranca(), cmdCobrada = cmdsCobradas[0] || null;
+  if (cmdCobrada) venda.comanda = cmdsCobradas.map(c => c.nome).join(' + ');
   venda.itens.forEach(i => {
     const p = db.produtos.find(x => x.id === i.id);
     // a planilha baixa o estoque pela própria venda (baixaServidor). O produto NÃO vai junto:
@@ -3960,14 +3991,16 @@ function concluirVenda() {
     if (premioUsado) lancarFiado({ clienteId: cli.id, cliente: cli.nome, tipo: 'resgate', valor: premioUsado, vendaId: venda.id });
     const fd = fidelidadeDe(cli.id); if (fd) venda.fidelidade = fd.disponivel > 0 ? `Você tem ${brl(fd.disponivel)} de prêmio para a próxima compra!` : `Faltam ${brl(fd.falta)} em compras para ganhar ${brl(fd.premio)}.`;
   }
+  if (gorjeta) setExtra('gj_' + venda.id, { id: venda.id, valor: gorjeta, data: venda.data, aparelho: aparelhoId(), caixaId: cx.id });
   enfileirar('caixa', dadosCaixa(cx));
-  if (cmdCobrada) fecharComandaCobrada(cmdCobrada, venda.id);
+  cmdsCobradas.forEach(c => fecharComandaCobrada(c, venda.id));
   salvarDB();
   if (db.config.impressora && db.config.impAuto) imprimirTermica(reciboTermico(venda));
   if (ehCelular()) vendaConcluidaCelular(venda); else if (!(db.config.impressora && db.config.impAuto)) imprimirRecibo(venda);
-  carrinho = []; comandaCobrando = null; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0;
+  carrinho = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0;
   renderCarrinho();
-  if (troco > 0 && db.config.telaTroco !== false) mostrarTroco(troco, recebidoDin, venda.total);
+  if (troco > 0 && db.config.telaTroco !== false) mostrarTroco(troco, recebidoDin, venda.total, gorjeta);
+  else if (gorjeta) mostrarToast(`✓ Sem troco · gorjeta <b>${brl(gorjeta)}</b> registrada`);
   mostrarObrigado();
   renderEstadoCaixa();
   sincronizar(false);
@@ -3981,7 +4014,12 @@ function concluirVenda() {
 // segue o fluxo normal; ao concluir, a comanda é marcada como fechada.
 // ============================================================
 let comandaCobrando = null;
+let comandasJuntas = [];   // outras comandas cobradas junto com a do carrinho: [{ id, itens }] (itens = como estavam na comanda)
 const chaveCmd = id => 'cmd_' + id;
+function comandasNaCobranca() {
+  return (comandaCobrando ? [comandaCobrando] : []).concat(comandasJuntas.map(j => j.id)).map(id => db.extras[chaveCmd(id)]).filter(Boolean);
+}
+const nomesCobranca = () => comandasNaCobranca().map(c => c.nome).join(' + ');
 function comandasAbertas() {
   return Object.keys(db.extras).filter(k => k.startsWith('cmd_') && db.extras[k] && db.extras[k].id && !db.extras[k].fechada)
     .map(k => db.extras[k]).sort((a, b) => String(a.aberta).localeCompare(String(b.aberta)));
@@ -4001,15 +4039,18 @@ function atualizarComandasNaTela() {
 function renderComandaBox() {
   const box = $('comandaBox'); if (!box) return;
   const c = comandaCobrando ? db.extras[chaveCmd(comandaCobrando)] : null;
-  box.innerHTML = c ? `<div class="msg ok" style="display:block;margin-top:8px;">🧾 Cobrando a comanda <b>${esc(c.nome)}</b>. Pode acrescentar itens antes de finalizar. <button class="acao secundario" style="padding:4px 10px;margin-left:6px;" onclick="devolverComanda()">Devolver à comanda</button></div>` : '';
+  const varias = comandasJuntas.length > 0, outras = c ? comandasAbertas().filter(x => !comandasNaCobranca().some(y => y.id === x.id) && (x.itens || []).length).length : 0;
+  box.innerHTML = c ? `<div class="msg ok" style="display:block;margin-top:8px;">🧾 Cobrando ${varias ? 'as comandas' : 'a comanda'} <b>${esc(nomesCobranca())}</b>. Pode acrescentar itens antes de finalizar.
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${outras ? `<button class="acao" style="padding:4px 10px;" onclick="abrirComandas()">＋ Juntar outra comanda</button>` : ''}<button class="acao secundario" style="padding:4px 10px;" onclick="devolverComanda()">${varias ? 'Devolver às comandas' : 'Devolver à comanda'}</button></div></div>` : '';
   atualizarComandasNaTela();
 }
 function abrirComandas() { if (!caixaAberto()) { alert('Abra o caixa primeiro.'); return; } $('cmdNome').value = ''; renderComandas(); abrirModal('modalComandas'); }
 function renderComandas() {
   const lista = comandasAbertas(), temCarrinho = carrinho.length > 0 && !comandaCobrando;
   const nIt = carrinho.reduce((s, i) => s + (i.porPeso ? 1 : i.qtd), 0);
+  const naCobranca = id => comandasNaCobranca().some(x => x.id === id);
   $('cmdTopo').innerHTML = comandaCobrando
-    ? `<div class="msg ok" style="display:block;">O carrinho está com a comanda <b>${esc((db.extras[chaveCmd(comandaCobrando)] || {}).nome || '')}</b>. Finalize a venda, ou toque em "Devolver à comanda" no carrinho.</div>`
+    ? `<div class="msg ok" style="display:block;">Cobrando: <b>${esc(nomesCobranca())}</b>, ${brl(totalCarrinho())}. Para o mesmo cliente pagar outra comanda, toque em "Cobrar junto" nela.</div>`
     : temCarrinho ? `<div class="msg ok" style="display:block;">Carrinho: <b>${nIt} ${nIt === 1 ? 'item' : 'itens'}, ${brl(subtotalCarrinho())}</b>. Toque em "Pôr aqui" numa comanda, ou abra uma nova com estes itens.</div>` : '';
   $('cmdBtnNova').textContent = temCarrinho ? 'Abrir com os itens' : 'Abrir';
   $('cmdLista').innerHTML = lista.length ? lista.map(c => {
@@ -4021,6 +4062,8 @@ function renderComandas() {
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${temCarrinho ? `<button class="acao" onclick="porNaComanda('${c.id}')">＋ Pôr aqui</button>` : ''}
           ${!comandaCobrando && (c.itens || []).length ? `<button class="acao verde" onclick="cobrarComanda('${c.id}')">Cobrar</button>` : ''}
+          ${comandaCobrando && (c.itens || []).length && !naCobranca(c.id) ? `<button class="acao verde" onclick="cobrarComanda('${c.id}', true)">＋ Cobrar junto</button>` : ''}
+          ${comandaCobrando && naCobranca(c.id) ? `<span class="ajuda" style="align-self:center;">✓ no carrinho</span>` : ''}
           ${!(c.itens || []).length ? `<button class="perigo" onclick="excluirComanda('${c.id}')">Excluir</button>` : ''}
         </div>
       </div>${linhas}</div>`;
@@ -4071,15 +4114,18 @@ function excluirComanda(id) {
   atualizarComandasNaTela(); renderComandas();
 }
 let cobrandoComanda = false;   // trava contra toques repetidos enquanto a comanda carrega
-async function cobrarComanda(id) {
+async function cobrarComanda(id, junto) {
   if (cobrandoComanda) return;
-  if (comandaCobrando) { alert('Já tem uma comanda no carrinho. Finalize ou devolva antes.'); return; }
+  if (comandaCobrando && !junto) { alert('Já tem uma comanda no carrinho. Use "Cobrar junto", ou finalize ou devolva antes.'); return; }
+  if (junto && !comandaCobrando) junto = false;
+  if (comandasNaCobranca().some(x => x.id === id)) return;   // já está no carrinho (toque repetido)
   cobrandoComanda = true;
   document.querySelectorAll('#cmdLista button').forEach(b => { b.disabled = true; });
   mostrarToast('🧾 Abrindo a comanda…', null, null, 4000);
   try {
     // confere na planilha se a comanda ainda está aberta, mas não espera mais que 3 s
     try { await Promise.race([puxarCatalogo(true), new Promise(r => setTimeout(r, 3000))]); } catch (e) { /* sem internet: usa o que está aqui */ }
+    if (junto) { if (comandaCobrando && !comandasNaCobranca().some(x => x.id === id)) juntarComandaAgora(id); return; }
     if (comandaCobrando) return;
     cobrarComandaAgora(id);
   } finally { cobrandoComanda = false; document.querySelectorAll('#cmdLista button').forEach(b => { b.disabled = false; }); }
@@ -4098,9 +4144,33 @@ function cobrarComandaAgora(id) {
   if (ehCelular()) rolarParaCarrinho();
   mostrarToast(`🧾 Comanda ${esc(c.nome)} no carrinho: ${brl(totalCarrinho())}. Confira e finalize.`);
 }
+function itensComPrecoAtual(itens) {
+  return copiaItens(itens).map(i => { const p = db.produtos.find(x => x.id === i.id); if (p) Object.assign(i, { codigo: p.codigo, nome: p.nome, preco: p.preco, custo: p.custo || 0 }); return i; });
+}
+// o mesmo cliente paga outra comanda: os itens dela entram no carrinho e ela fecha junto na mesma venda
+function juntarComandaAgora(id) {
+  const c = db.extras[chaveCmd(id)];
+  if (!c || c.fechada) { alert('Essa comanda já foi cobrada ou excluída (talvez no outro celular).'); renderComandas(); atualizarComandasNaTela(); return; }
+  comandasJuntas.push({ id: c.id, itens: copiaItens(c.itens) });
+  juntarItens(carrinho, itensComPrecoAtual(c.itens));
+  fecharModal('modalComandas');
+  renderCarrinho();
+  if (ehCelular()) rolarParaCarrinho();
+  mostrarToast(`🧾 ${esc(nomesCobranca())} no carrinho: ${brl(totalCarrinho())}. Confira e finalize.`);
+}
 function devolverComanda() {
   const c = comandaCobrando ? db.extras[chaveCmd(comandaCobrando)] : null;
-  if (!c) { comandaCobrando = null; renderCarrinho(); return; }
+  if (!c) { comandaCobrando = null; comandasJuntas = []; renderCarrinho(); return; }
+  if (comandasJuntas.length) {
+    // as comandas juntadas não foram mexidas: continuam como estavam. Na principal fica o resto do carrinho (o dela + o que foi acrescentado).
+    const tirar = {}; comandasJuntas.forEach(j => j.itens.forEach(i => { tirar[i.id] = kg3((tirar[i.id] || 0) + i.qtd); }));
+    const resto = copiaItens(carrinho).map(i => Object.assign(i, { qtd: kg3(i.qtd - (tirar[i.id] || 0)) })).filter(i => i.qtd > 0);
+    const nomes = nomesCobranca();
+    c.itens = resto; salvarComanda(c);
+    limparCarrinho();
+    mostrarToast(`🧾 Itens de volta nas comandas ${esc(nomes)}`);
+    return;
+  }
   c.itens = copiaItens(carrinho);
   salvarComanda(c);
   limparCarrinho();
@@ -4117,7 +4187,7 @@ function imprimirRecibo(v) {
   L.push('-'.repeat(32), new Date(v.data).toLocaleString('pt-BR'), '-'.repeat(32));
   v.itens.forEach(i => { const st = i.subtotal != null ? i.subtotal : i.preco * i.qtd; L.push(i.nome.substring(0, 32)); L.push(`  ${fmtQtd(i)} x ${brl(i.preco)} = ${brl(st)}${i.regra ? ' (' + i.regra + ')' : ''}`); });
   if (v.desconto) L.push('Desconto: -' + brl(v.desconto));
-  L.push('-'.repeat(32), 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento), ...(v.troco ? ['Troco: ' + brl(v.troco)] : []), ...(v.cliente ? ['Cliente: ' + v.cliente.nome] : []), '-'.repeat(32), 'Comprovante não fiscal', 'Obrigado pela preferência!');
+  L.push('-'.repeat(32), 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento), ...(v.troco ? ['Troco: ' + brl(v.troco)] : []), ...(v.gorjeta ? ['Gorjeta: ' + brl(v.gorjeta) + ' (obrigado!)'] : []), ...(v.cliente ? ['Cliente: ' + v.cliente.nome] : []), '-'.repeat(32), 'Comprovante não fiscal', 'Obrigado pela preferência!');
   $('areaRecibo').innerHTML = '<div class="recibo">' + esc(L.join('\n')) + '</div>';
   $('areaRecibo').style.display = 'block';
   setTimeout(() => { window.print(); $('areaRecibo').style.display = 'none'; }, 50);
@@ -5116,7 +5186,7 @@ function abrirPagamentoCelular() {
 function pagarCel(forma) { fecharModal('modalPagarCel'); $('formaPagamento').value = forma; iniciarFinalizacao(undefined, undefined, true); }
 // itens e total para conferir antes de cobrar; quantidade de 5 ou mais fica em destaque (pega toque repetido)
 function textoConferencia(html) {
-  const c = comandaCobrando ? db.extras[chaveCmd(comandaCobrando)] : null;
+  const c = comandaCobrando ? { nome: nomesCobranca() } : null;
   if (!html) return (c ? 'Comanda ' + c.nome + '\n' : '') + carrinho.map(i => `${fmtQtd(i)}× ${i.nome}  ${brl(calcLinha(i).total)}${!i.porPeso && i.qtd >= 5 ? '   ⚠️ confira a quantidade' : ''}`).join('\n') + '\n\nTotal: ' + brl(totalCarrinho());
   return (c ? `<div class="ajuda">🧾 Comanda <b>${esc(c.nome)}</b></div>` : '') + carrinho.map(i => `<div style="display:flex;justify-content:space-between;gap:8px;${!i.porPeso && i.qtd >= 5 ? 'color:var(--vermelho);font-weight:700;' : ''}"><span>${fmtQtd(i)}× ${esc(i.nome)}</span><span>${brl(calcLinha(i).total)}</span></div>`).join('')
     + (carrinho.some(i => !i.porPeso && i.qtd >= 5) ? '<div class="ajuda" style="color:var(--vermelho);">Confira as quantidades em vermelho antes de cobrar.</div>' : '');
@@ -5469,6 +5539,7 @@ function abrirDinheiro() {
   const v = valorDinheiro(), t = totalCarrinho();
   $('dinTotal').textContent = v < t ? `Em dinheiro: ${brl(v)} (total ${brl(t)})` : 'Total: ' + brl(t);
   $('dinRecebido').value = ''; $('dinTroco').textContent = ''; montarBotoesDinheiro(v);
+  $('dinTrocoDado').value = ''; $('dinGorjeta').textContent = ''; $('dinGorjetaCampo').style.display = 'none'; $('dinGorjetaBox').style.display = 'none'; $('dinBtnGorjeta').style.display = '';
   abrirModal('modalDinheiro');
 }
 
@@ -5995,7 +6066,7 @@ function reciboTermico(v) {
   v.itens.forEach(i => { const st = i.subtotal != null ? i.subtotal : i.preco * i.qtd; L.push(i.nome.substring(0, 32)); L.push(`  ${fmtQtd(i)} x ${brl(i.preco)} = ${brl(st)}`); });
   if (v.desconto) L.push('Desconto: -' + brl(v.desconto));
   L.push('-'.repeat(32), 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento));
-  if (v.troco) L.push('Troco: ' + brl(v.troco)); if (v.cliente) L.push('Cliente: ' + v.cliente.nome);
+  if (v.troco) L.push('Troco: ' + brl(v.troco)); if (v.gorjeta) L.push('Gorjeta: ' + brl(v.gorjeta)); if (v.cliente) L.push('Cliente: ' + v.cliente.nome);
   L.push('-'.repeat(32), 'Comprovante nao fiscal', 'Obrigado pela preferencia!'); return L.join('\n');
 }
 async function salvarImpressora() {
@@ -6318,7 +6389,8 @@ async function desenharRecibo(v, H) {
   d.setFont('helvetica', 'normal'); d.setFontSize(8.5); cor(COR.marrom);
   d.text('Pagamento', M, y); y += 4.5;
   partes.forEach(p => { d.setFontSize(8.5); cor(COR.cinza); d.text(p.forma, M + 2, y); d.setFont('helvetica', 'bold'); cor(COR.marrom); d.text(pdfBRL(p.valor), W - M, y, { align: 'right' }); d.setFont('helvetica', 'normal'); y += 5; });
-  if (v.troco) { cor(COR.cinza); d.text('Recebido em dinheiro', M + 2, y); d.text(pdfBRL(v.recebido || 0), W - M, y, { align: 'right' }); y += 5; cor(COR.marrom); d.setFont('helvetica', 'bold'); d.text('Troco', M + 2, y); d.text(pdfBRL(v.troco), W - M, y, { align: 'right' }); d.setFont('helvetica', 'normal'); y += 6; }
+  if (v.troco || v.gorjeta) { cor(COR.cinza); d.text('Recebido em dinheiro', M + 2, y); d.text(pdfBRL(v.recebido || 0), W - M, y, { align: 'right' }); y += 5; cor(COR.marrom); d.setFont('helvetica', 'bold'); d.text('Troco', M + 2, y); d.text(pdfBRL(v.troco), W - M, y, { align: 'right' }); d.setFont('helvetica', 'normal'); y += 6; }
+  if (v.gorjeta) { cor(COR.cinza); d.text('Gorjeta', M + 2, y); d.text(pdfBRL(v.gorjeta), W - M, y, { align: 'right' }); y += 6; }
   if (v.cliente) { cor(COR.cinza); d.setFontSize(8.5); d.text('Cliente: ', M, y); cor(COR.marrom); d.setFont('helvetica', 'bold'); d.text(String(v.cliente.nome), M + d.getTextWidth('Cliente: '), y); d.setFont('helvetica', 'normal'); y += 6; }
   if (v.fidelidade) { cor(COR.dourado); d.setFont('helvetica', 'italic'); d.setFontSize(8); const f = d.splitTextToSize(String(v.fidelidade), W - 2 * M); d.text(f, W / 2, y, { align: 'center' }); y += f.length * 4 + 3; }
   // rodapé
