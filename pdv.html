@@ -156,6 +156,7 @@
   .toast-venda{position:fixed;left:12px;right:12px;top:12px;z-index:90;background:#1b4d1e;color:#fff;border-radius:12px;padding:12px 14px;display:none;gap:10px;align-items:center;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);}
   .toast-venda button{background:#fff;color:#1b4d1e;border:none;border-radius:8px;padding:8px 12px;font-weight:700;}
   .fundo-modal#modalCamera{z-index:70;}
+  .fundo-modal#modalPin{z-index:60;}
   .somente-celular{display:none;}
   @media(max-width:760px){
     .somente-desktop{display:none !important;}
@@ -251,6 +252,7 @@
         <div class="ajuda" id="infoCaixa"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
           <button class="acao secundario" id="btnComandas" onclick="abrirComandas()">🧾 Comandas</button>
+          <button class="acao secundario" onclick="abrirPerdaGasto()">🗑️ Perda ou gasto</button>
           <button class="acao secundario" onclick="abrirFecharDia()">🔒 Fechar o dia</button>
           <details class="menu-mais"><summary class="acao secundario">⋯ Mais</summary>
             <div class="menu-mais-lista">
@@ -419,15 +421,7 @@
     </details>
     <details class="card dobra">
       <summary><h2>🗑️ Perdas e contagem de estoque</h2></summary>
-      <div style="margin:10px 0;"><button class="acao" onclick="abrirInventario()">📋 Contar estoque (inventário)</button></div>
-      <h3 style="margin:14px 0 6px;">Registrar perda</h3>
-      <div class="grid4">
-        <div class="campo"><label>Produto (código ou nome)</label><div style="display:flex;gap:6px;"><input id="pdProduto" list="listaNomesProdutos"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pdProduto')">📷</button></div></div>
-        <div class="campo"><label>Quantidade</label><input id="pdQtd" type="number" step="1" inputmode="numeric"></div>
-        <div class="campo"><label>Motivo</label><select id="pdMotivo"><option>Vencido</option><option>Quebra / dano</option><option>Consumo próprio</option><option>Brinde / degustação</option><option>Furto</option><option>Outro</option></select></div>
-        <div class="campo" style="display:flex;align-items:flex-end;"><button class="acao" onclick="registrarPerda()">Registrar perda</button></div>
-      </div>
-      <div id="pdMsg" class="msg"></div>
+      <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;"><button class="acao" onclick="abrirPerdaGasto('perda')">🗑️ Lançar perda ou gasto</button><button class="acao secundario" onclick="abrirInventario()">📋 Contar estoque (inventário)</button></div>
     </details>
     <details class="card dobra">
       <summary><h2>🎁 Combos e promoções</h2></summary>
@@ -841,10 +835,39 @@
 <div class="fundo-modal" id="modalFecharDia"><div class="modal">
   <h3>🔒 Fechar o dia</h3>
   <div id="fdResumo" style="font-size:14px;"></div>
+  <div id="fdPerdas" style="margin-top:12px;padding:10px;border:1px solid var(--borda);border-radius:10px;background:#fffaf0;"></div>
   <p class="ajuda" id="fdAviso" style="margin-top:8px;"></p>
   <div class="botoes">
     <button class="acao secundario" onclick="fecharModal('modalFecharDia')">Voltar</button>
     <button class="acao" id="fdBtnFechar" onclick="confirmarFecharDia()">Contar o dinheiro e fechar</button>
+  </div>
+</div></div>
+
+<div class="fundo-modal" id="modalPerdaGasto"><div class="modal">
+  <h3>🗑️ Perda ou gasto</h3>
+  <div class="vcats" style="margin-bottom:8px;"><button type="button" class="vcat on" id="pgAbaPerda" onclick="pgAba('perda')">🗑️ Perda de produto</button><button type="button" class="vcat" id="pgAbaGasto" onclick="pgAba('gasto')">💸 Gasto</button></div>
+  <div id="pgPerda">
+    <label>Produto (nome ou código)</label>
+    <div style="display:flex;gap:6px;"><input id="pdProduto" list="listaNomesProdutos" autocomplete="off" placeholder="ex: croissant"><button type="button" class="acao secundario" onclick="lerCodigoNoCampo('pdProduto')">📷</button></div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <div style="width:90px;"><label>Quantidade</label><input id="pdQtd" type="number" step="1" min="1" value="1" inputmode="numeric"></div>
+      <div style="flex:1;"><label>Motivo</label><select id="pdMotivo"><option>Estragou / venceu</option><option>Caiu / quebrou</option><option>Consumo próprio</option><option>Brinde / degustação</option><option>Furto</option><option>Outro</option></select></div>
+    </div>
+    <p class="ajuda" style="margin-top:6px;">Sai do estoque e entra em 🗑️ PERDAS na planilha, pelo custo do produto.</p>
+  </div>
+  <div id="pgGasto" style="display:none;">
+    <div style="display:flex;gap:8px;">
+      <div style="width:120px;"><label>Valor (R$)</label><input id="gsValor" type="number" step="0.01" inputmode="decimal"></div>
+      <div style="flex:1;"><label>Categoria</label><select id="gsCat"><option>Outros</option><option>Ingredientes</option><option>Embalagem</option><option>Mercadoria p/ revenda</option><option>Energia/Água</option><option>Equipamento</option><option>Marketing</option></select></div>
+    </div>
+    <label style="margin-top:8px;">O que foi</label><input id="gsDesc" placeholder="ex: gelo, gás, copos descartáveis">
+    <label id="gsGavetaBox" style="margin-top:10px;display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500;color:#333;"><input type="checkbox" id="gsGaveta" style="width:auto;"> Paguei com o dinheiro da gaveta</label>
+    <p class="ajuda" style="margin-top:6px;">Vai para 💰 FINANCEIRO como despesa de hoje. Se saiu da gaveta, o fechamento do caixa já desconta.</p>
+  </div>
+  <div id="pgMsg" class="msg"></div>
+  <div class="botoes">
+    <button class="acao secundario" onclick="fecharPerdaGasto()">Voltar</button>
+    <button class="acao" id="pgBtn" onclick="salvarPerdaGasto()">Registrar perda</button>
   </div>
 </div></div>
 
@@ -3208,7 +3231,7 @@ function carregarDB() {
   d.ajustesAplicados = d.ajustesAplicados || [];
   d.comprasImportadas = d.comprasImportadas || [];
   d.historicoCompras = d.historicoCompras || [];
-  d.fiado = d.fiado || []; d.perdas = d.perdas || [];
+  d.fiado = d.fiado || []; d.perdas = d.perdas || []; d.gastos = d.gastos || [];
   d.extras = Object.assign({ combos: [], horarios: [], taxas: {}, regras: {} }, d.extras || {}); d.extras._at = d.extras._at || {};
   d.config = Object.assign({ nome: 'Rick e Tati Doces, Guloseimas e Confeitaria', endereco: '', chavePix: '', recebedor: '', cidade: 'BARUERI', url: '', token: '', ultimaSync: null, erroSync: '' }, d.config || {});
   d.vendas.forEach(v => { if (!v.status) v.status = 'OK'; });   // migração da v1
@@ -3394,6 +3417,7 @@ async function sincronizar(manual) {
   try { await buscarEntradas(manual); } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
   try { await puxarCatalogo(manual); } catch (e) { /* planilha antiga ou sem conexão */ }
   try { await puxarVendasDeOutros(manual); } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
+  try { await enviarGastosPendentes(); } catch (e) { /* sem conexão: tenta de novo no próximo ciclo */ }
   copiaAutomatica();
   if (!db.fila.length) { atualizarCabecalho(); return; }
   sincronizando = true;
@@ -3522,6 +3546,7 @@ function abrirFecharDia() {
     ? `<table>${linhas}<tr><td><b>Total da loja hoje</b></td><td style="text-align:right;"><b>${brl(d.total)}</b></td></tr></table>
        <p class="ajuda" style="margin-top:6px;">Este celular: ${d.aqui.n} venda(s), ${brl(d.aqui.total)}${d.outro.n ? ` · outro celular: ${d.outro.n} venda(s), ${brl(d.outro.total)}` : ''}.</p>`
     : '<p>Nenhuma venda hoje.</p>';
+  renderPerdasDoDia();
   $('fdAviso').textContent = cx ? 'Na próxima tela você conta o dinheiro da gaveta. O caixa do outro celular fecha sozinho quando ele sincronizar.' : 'O caixa deste celular já está fechado. Tocando abaixo, o do outro celular fecha quando ele sincronizar.';
   $('fdBtnFechar').textContent = cx ? 'Contar o dinheiro e fechar' : 'Fechar o caixa do outro celular';
   abrirModal('modalFecharDia');
@@ -5571,21 +5596,83 @@ function renderPromos() {
   $('listaHorarios').innerHTML = (db.extras.horarios || []).map(h => `<tr${h.ativo === false ? ' style="opacity:.5"' : ''}><td><b>${esc(h.nome)}</b> −${h.pct}%<br><span class="ajuda">${esc(h.rotulo || 'Todos os produtos')} · ${h.dias && h.dias.length ? h.dias.map(d => DIAS[d]).join(', ') : 'todos os dias'} · ${h.de || '00:00'} às ${h.ate || '23:59'}${horarioValeAgora(h) ? ' · <b style="color:var(--verde)">valendo agora</b>' : ''}</span></td><td style="white-space:nowrap;">${bt('horarios', h)}</td></tr>`).join('') || '<tr><td class="ajuda">Nenhuma promoção com horário ainda.</td></tr>';
 }
 
-// ── perdas ──
+// ── perdas e gastos: uma janela só, aberta pelo botão do Caixa, por Produtos ou pelo Fechar o dia ──
+let pgModo = 'perda', pgVoltarFecharDia = false;
+function abrirPerdaGasto(modo, doFecharDia) {
+  pgVoltarFecharDia = !!doFecharDia;
+  if (doFecharDia) fecharModal('modalFecharDia');
+  $('listaNomesProdutos').innerHTML = produtosAtivos().map(p => `<option value="${esc(p.nome)}">`).join('');
+  $('pgMsg').className = 'msg'; $('pgMsg').textContent = '';
+  $('gsGavetaBox').style.display = caixaAberto() ? 'flex' : 'none';
+  pgAba(modo === 'gasto' ? 'gasto' : 'perda');
+  abrirModal('modalPerdaGasto');
+  setTimeout(() => { const i = $(pgModo === 'gasto' ? 'gsValor' : 'pdProduto'); if (i && !ehCelular()) i.focus(); }, 80);
+}
+function pgAba(m) {
+  pgModo = m;
+  $('pgPerda').style.display = m === 'perda' ? 'block' : 'none'; $('pgGasto').style.display = m === 'gasto' ? 'block' : 'none';
+  $('pgAbaPerda').classList.toggle('on', m === 'perda'); $('pgAbaGasto').classList.toggle('on', m === 'gasto');
+  $('pgBtn').textContent = m === 'gasto' ? 'Registrar gasto' : 'Registrar perda';
+}
+function fecharPerdaGasto() { fecharModal('modalPerdaGasto'); if (pgVoltarFecharDia) { pgVoltarFecharDia = false; abrirFecharDia(); } }
+function salvarPerdaGasto() { return pgModo === 'gasto' ? registrarGasto() : registrarPerda(); }
+
 async function registrarPerda() {
   let p = produtoPorNome($('pdProduto').value), qtd = parseInt($('pdQtd').value, 10) || 0; const motivo = $('pdMotivo').value;
-  if (!p) { mostrarMsg('pdMsg', 'Produto não encontrado. Use o código ou o nome exato.', false); return; }
+  if (!p) { mostrarMsg('pgMsg', 'Produto não encontrado. Escolha o nome na lista ou leia o código.', false); return; }
   const lgP = ligacaoDe(p.id); if (lgP) { qtd = qtd * lgP.qtd; p = lgP.base; }   // perdeu um café M: saem 2 cápsulas
-  if (!(qtd > 0)) { mostrarMsg('pdMsg', 'Informe a quantidade.', false); return; }
+  if (!(qtd > 0)) { mostrarMsg('pgMsg', 'Informe a quantidade.', false); return; }
   if (qtd > p.estoque && !confirm(`O sistema tem só ${p.estoque} de "${p.nome}". Registrar ${qtd} assim mesmo (o estoque vai a zero)?`)) return;
   if (!(await exigirPin('registrar perda de ' + p.nome))) return;
   const perda = { id: novoId('PD'), data: new Date().toISOString(), idProduto: p.id, produto: p.nome, qtd, custo: p.custo || 0, motivo };
   p.estoque = Math.max(0, p.estoque - qtd); p.atualizado = perda.data;
   db.perdas.push(perda); db.perdas = db.perdas.slice(-500);
   enfileirar('perda', perda);   // a planilha baixa o estoque pelo próprio evento da perda; o produto não vai junto para não regravar preço/nome antigos
-  salvarDB(); $('pdProduto').value = ''; $('pdQtd').value = '';
-  mostrarMsg('pdMsg', `Perda registrada: ${qtd} × ${p.nome} (${brl(qtd * (p.custo || 0))}). Estoque agora ${p.estoque}.`, true);
-  renderProdutos(); sincronizar(false);
+  salvarDB(); $('pdProduto').value = ''; $('pdQtd').value = '1';
+  renderProdutos(); renderAtalhos(); renderVitrine(); sincronizar(false);
+  mostrarToast(`🗑️ Perda registrada: ${qtd} × ${esc(p.nome)} (${brl(qtd * (p.custo || 0))}). Estoque agora ${p.estoque}.`);
+  fecharPerdaGasto();
+}
+
+// Gasto do dia: vai para o 💰 FINANCEIRO pela mesma função que o app do celular usa (appLancarDespesa).
+// A chave do app fica guardada neste navegador quando o link do app (planilha → 🍬 Loja → 📱 Link do app no celular) é aberto nele.
+function conexaoApp() { try { const c = JSON.parse(localStorage.getItem('loja_app_conexao')); return c && c.url && c.k ? c : null; } catch (e) { return null; } }
+async function enviarGasto(g) {
+  const c = conexaoApp(); if (!c) return false;
+  const r = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ app: 'appLancarDespesa', k: c.k, args: [{ tipo: 'Despesa', cat: g.cat, valor: String(g.valor), data: g.dia, desc: g.desc, idLocal: g.id }] }) });
+  const j = JSON.parse(await r.text());
+  if (!j.ok) { g.erro = j.erro || 'a planilha recusou'; salvarDB(); return false; }
+  g.enviado = new Date().toISOString(); delete g.erro; salvarDB(); return true;
+}
+let enviandoGastos = false;
+async function enviarGastosPendentes() {
+  if (enviandoGastos || !conexaoApp()) return;
+  enviandoGastos = true;
+  try { for (const g of db.gastos.filter(x => !x.enviado && !x.erro)) await enviarGasto(g); } finally { enviandoGastos = false; }
+}
+async function registrarGasto() {
+  const valor = r2(parseFloat(String($('gsValor').value).replace(',', '.')) || 0), desc = $('gsDesc').value.trim(), cat = $('gsCat').value;
+  if (!(valor > 0)) { mostrarMsg('pgMsg', 'Informe o valor.', false); return; }
+  if (!desc) { mostrarMsg('pgMsg', 'Escreva o que foi (ex: gelo, gás).', false); return; }
+  const cx = caixaAberto(), daGaveta = !!(cx && $('gsGaveta').checked);
+  const g = { id: novoId('GS'), data: new Date().toISOString(), dia: hojeISO(), valor, desc, cat, daGaveta };
+  db.gastos.push(g); db.gastos = db.gastos.slice(-300);
+  if (daGaveta) { cx.sangriasLista.push({ valor, motivo: 'Gasto: ' + desc, data: g.data }); enfileirar('caixa', dadosCaixa(cx)); renderEstadoCaixa(); }
+  salvarDB();
+  $('gsValor').value = ''; $('gsDesc').value = ''; $('gsGaveta').checked = false;
+  let ok = false; try { ok = await enviarGasto(g); } catch (e) { /* sem internet: vai na próxima sincronização */ }
+  const onde = ok ? 'lançado no financeiro' : !conexaoApp() ? 'guardado neste celular. Para ir ao financeiro, abra uma vez neste celular o link do app (planilha → 🍬 Loja → 📱 Link do app no celular)' : g.erro ? 'guardado, mas a planilha recusou: ' + esc(g.erro) : 'guardado; vai para o financeiro quando a internet voltar';
+  mostrarToast(`💸 Gasto de ${brl(valor)} (${esc(desc)}) ${onde}.${daGaveta ? ' Saiu da gaveta.' : ''}`, null, null, ok ? undefined : 9000);
+  fecharPerdaGasto(); sincronizar(false);
+}
+function renderPerdasDoDia() {
+  const hoje = new Date().toDateString(), eHoje = x => new Date(x.data).toDateString() === hoje;
+  const ps = db.perdas.filter(x => eHoje(x) && !x.semBaixa), gs = db.gastos.filter(eHoje);
+  const lin = [...ps.map(x => `🗑️ ${x.qtd} × ${esc(x.produto)} (${brl(x.qtd * (x.custo || 0))})`), ...gs.map(x => `💸 ${esc(x.desc)}: ${brl(x.valor)}${x.enviado ? '' : ' <span style="color:var(--vermelho)">(ainda não foi ao financeiro)</span>'}`)];
+  $('fdPerdas').innerHTML = `<b>Teve alguma perda ou gasto hoje?</b>
+    <div class="ajuda" style="margin:4px 0 8px;">${lin.length ? 'Já lançado neste celular: <br>' + lin.join('<br>') : 'Nada lançado hoje neste celular. Salgado que estragou, caiu ou foi comido, gelo, gás, descartável…'}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="acao secundario" onclick="abrirPerdaGasto('perda',true)">🗑️ Lançar perda</button><button type="button" class="acao secundario" onclick="abrirPerdaGasto('gasto',true)">💸 Lançar gasto</button></div>`;
 }
 
 // ── inventário: contar o estoque pelo celular ──
