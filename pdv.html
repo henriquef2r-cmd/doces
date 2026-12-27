@@ -315,6 +315,7 @@
               <button class="acao secundario" onclick="abrirComandas()" title="Guardar os itens na comanda do cliente e cobrar depois">🧾 Pôr na comanda</button>
               <button class="acao secundario" onclick="abrirCliente()" title="Identificar o cliente (fidelidade)">👤 Cliente</button>
               <button class="acao secundario" onclick="darDescontoVenda()" title="Pede a senha do gerente">🏷️ Desconto</button>
+              <button class="acao secundario" onclick="addAvulso()" title="Soma um valor que não é produto (não mexe no estoque)">＋ Valor avulso</button>
               <button class="acao secundario" onclick="abrirDividir()" title="Parte numa forma, parte em outra">➗ Dividir</button>
               <button class="acao" style="flex:1;" onclick="iniciarFinalizacao()">✅ Finalizar venda</button>
             </div>
@@ -644,6 +645,7 @@
     <button type="button" class="pagbtn" onclick="pagarCel('Fiado')">📒 Fiado</button>
     <button type="button" class="pagbtn" onclick="abrirDividir()">➗ Dividir em 2</button>
     <button type="button" class="pagbtn" onclick="fecharModal('modalPagarCel');abrirComandas()">🧾 Pôr na comanda</button>
+    <button type="button" class="pagbtn" onclick="addAvulso()">＋ Valor avulso</button>
   </div>
   <div class="botoes"><button class="acao secundario" onclick="fecharModal('modalPagarCel')">Voltar</button></div>
 </div></div>
@@ -3759,7 +3761,7 @@ function alterarQtd(id, d) {
   if (i.qtd <= 0) carrinho = carrinho.filter(x => x.id !== id);
   renderCarrinho();
 }
-function limparCarrinho() { carrinho = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0; renderCarrinho(); }
+function limparCarrinho() { carrinho = []; avulsos = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0; renderCarrinho(); }
 
 // ── PREÇO: promoção (com data) e "leve X por R$ Y"; vale o que sair mais barato para o cliente ──
 const MARGEM_MINIMA = 25;   // % abaixo disso o cadastro avisa
@@ -3839,7 +3841,21 @@ function calcLinha(i) {
 function textoLeve(p) { return temLeve(p) ? `${p.leveQtd} por ${brl(p.levePreco)}` + (irmaosMix(p) ? ' · misture sabores' : '') : ''; }
 let descontoVenda = 0;   // desconto no total, dado pelo gerente
 function subtotalCarrinho() { return r2(carrinho.reduce((s, i) => s + calcLinha(i).total, 0)); }
-function totalCarrinho() { return r2(Math.max(subtotalCarrinho() - descontoVenda - premioUsado, 0)); }
+// valor avulso: soma no total sem ser produto e sem mexer no estoque (ex: caixa de acrílico de uma cesta montada na hora)
+let avulsos = [];   // [{ desc, valor }]
+const totalAvulsos = () => r2(avulsos.reduce((s, a) => s + a.valor, 0));
+function totalCarrinho() { return r2(Math.max(subtotalCarrinho() - descontoVenda - premioUsado, 0) + totalAvulsos()); }
+function addAvulso() {
+  if (!carrinho.length) { alert('Passe os produtos primeiro. O valor avulso soma ao que já está no carrinho.'); return; }
+  const desc = prompt('O que é esse valor? (ex: caixa de acrílico)', 'Valor avulso'); if (desc === null) return;
+  const t = prompt(`Valor de "${desc.trim() || 'Valor avulso'}" em reais (ex: 6,50):`, ''); if (t === null) return;
+  const v = r2(parseFloat(String(t).trim().replace(',', '.')) || 0);
+  if (!(v > 0)) { alert('Informe um valor maior que zero.'); return; }
+  avulsos.push({ desc: desc.trim() || 'Valor avulso', valor: v });
+  renderCarrinho();
+  if ($('modalPagarCel') && $('modalPagarCel').classList.contains('aberto')) { $('pcTotal').textContent = brl(totalCarrinho()); $('pcItens').innerHTML = textoConferencia(true); }
+  mostrarToast(`➕ ${esc(desc.trim() || 'Valor avulso')} ${brl(v)} · total ${brl(totalCarrinho())}`);
+}
 async function darDescontoVenda() {
   if (!carrinho.length) { alert('O carrinho está vazio.'); return; }
   if (!(await exigirPin('dar desconto nesta venda'))) return;
@@ -3855,7 +3871,7 @@ async function darDescontoVenda() {
 }
 
 function renderCarrinho() {
-  if (!carrinho.length) { descontoVenda = 0; premioUsado = 0; }
+  if (!carrinho.length) { descontoVenda = 0; premioUsado = 0; avulsos = []; }
   if (descontoVenda > subtotalCarrinho()) descontoVenda = subtotalCarrinho();
   if (premioUsado > subtotalCarrinho() - descontoVenda) premioUsado = r2(Math.max(subtotalCarrinho() - descontoVenda, 0));
   $('tabelaCarrinho').querySelector('tbody').innerHTML = carrinho.map(i => {
@@ -3868,7 +3884,8 @@ function renderCarrinho() {
     <td>${promoAtiva(p) ? `<s style="color:#999">${brl(i.preco)}</s> ${brl(precoUnit(p))}` : brl(i.preco)}</td><td>${brl(L.total)}</td>
     <td><button class="perigo" onclick="alterarQtd('${i.id}',-${i.qtd})">✕</button></td></tr>`; }).join('') +
     (descontoVenda ? `<tr class="linha-desc"><td colspan="3">🏷️ Desconto na venda</td><td>−${brl(descontoVenda)}</td><td><button class="perigo" onclick="descontoVenda=0;renderCarrinho()">✕</button></td></tr>` : '') +
-    (premioUsado ? `<tr class="linha-desc"><td colspan="3">🎁 Prêmio de fidelidade</td><td>−${brl(premioUsado)}</td><td><button class="perigo" onclick="premioUsado=0;renderCarrinho()">✕</button></td></tr>` : '');
+    (premioUsado ? `<tr class="linha-desc"><td colspan="3">🎁 Prêmio de fidelidade</td><td>−${brl(premioUsado)}</td><td><button class="perigo" onclick="premioUsado=0;renderCarrinho()">✕</button></td></tr>` : '') +
+    avulsos.map((a, k) => `<tr class="linha-desc"><td colspan="3">➕ ${esc(a.desc)}</td><td>${brl(a.valor)}</td><td><button class="perigo" onclick="avulsos.splice(${k},1);renderCarrinho()">✕</button></td></tr>`).join('');
   renderClienteVenda(); renderComandaBox();
   $('carrinhoVazio').style.display = carrinho.length ? 'none' : 'block';
   $('totalCarrinho').textContent = brl(totalCarrinho());
@@ -3971,6 +3988,7 @@ function concluirVenda() {
   if (taxa) venda.taxa = taxa;
   if (troco || gorjeta) { venda.troco = troco; venda.recebido = recebidoDin; }
   if (gorjeta) venda.gorjeta = gorjeta;
+  if (avulsos.length) { venda.avulsos = avulsos.map(a => Object.assign({}, a)); venda.acrescimo = totalAvulsos(); }
   if (partes.length > 1) venda.pagamentos = partes;
   if (cli) venda.cliente = { id: cli.id, nome: cli.nome };
   const cmdsCobradas = comandasNaCobranca(), cmdCobrada = cmdsCobradas[0] || null;
@@ -3997,7 +4015,7 @@ function concluirVenda() {
   salvarDB();
   if (db.config.impressora && db.config.impAuto) imprimirTermica(reciboTermico(venda));
   if (ehCelular()) vendaConcluidaCelular(venda); else if (!(db.config.impressora && db.config.impAuto)) imprimirRecibo(venda);
-  carrinho = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0;
+  carrinho = []; avulsos = []; comandaCobrando = null; comandasJuntas = []; pagamentoEmAndamento = null; descontoVenda = 0; clienteVenda = null; premioUsado = 0;
   renderCarrinho();
   if (troco > 0 && db.config.telaTroco !== false) mostrarTroco(troco, recebidoDin, venda.total, gorjeta);
   else if (gorjeta) mostrarToast(`✓ Sem troco · gorjeta <b>${brl(gorjeta)}</b> registrada`);
@@ -4076,6 +4094,7 @@ function novaComanda() {
   if (comandasAbertas().some(c => c.nome.toLowerCase() === nome.toLowerCase())) { alert(`Já existe uma comanda aberta com o nome "${nome}".`); return; }
   const c = { id: novoId('CM'), nome, aberta: new Date().toISOString(), itens: copiaItens(carrinho) };
   const comItens = c.itens.length;
+  if (comItens && avulsos.length && !confirm('O valor avulso não fica guardado na comanda. Some ele de novo na hora de cobrar. Continuar?')) return;
   salvarComanda(c);
   if (comItens) limparCarrinho();
   $('cmdNome').value = '';
@@ -4085,6 +4104,7 @@ function novaComanda() {
 function porNaComanda(id) {
   const c = db.extras[chaveCmd(id)]; if (!c || c.fechada) { alert('Essa comanda já foi fechada.'); renderComandas(); return; }
   if (!carrinho.length || comandaCobrando) return;
+  if (avulsos.length && !confirm('O valor avulso não fica guardado na comanda. Some ele de novo na hora de cobrar. Continuar?')) return;
   c.itens = juntarItens(copiaItens(c.itens), copiaItens(carrinho));
   salvarComanda(c);
   limparCarrinho();
@@ -4187,6 +4207,7 @@ function imprimirRecibo(v) {
   L.push('-'.repeat(32), new Date(v.data).toLocaleString('pt-BR'), '-'.repeat(32));
   v.itens.forEach(i => { const st = i.subtotal != null ? i.subtotal : i.preco * i.qtd; L.push(i.nome.substring(0, 32)); L.push(`  ${fmtQtd(i)} x ${brl(i.preco)} = ${brl(st)}${i.regra ? ' (' + i.regra + ')' : ''}`); });
   if (v.desconto) L.push('Desconto: -' + brl(v.desconto));
+  (v.avulsos || []).forEach(a => L.push(`${a.desc}: ${brl(a.valor)}`));
   L.push('-'.repeat(32), 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento), ...(v.troco ? ['Troco: ' + brl(v.troco)] : []), ...(v.gorjeta ? ['Gorjeta: ' + brl(v.gorjeta) + ' (obrigado!)'] : []), ...(v.cliente ? ['Cliente: ' + v.cliente.nome] : []), '-'.repeat(32), 'Comprovante não fiscal', 'Obrigado pela preferência!');
   $('areaRecibo').innerHTML = '<div class="recibo">' + esc(L.join('\n')) + '</div>';
   $('areaRecibo').style.display = 'block';
@@ -4540,7 +4561,7 @@ function abrirVenda(id) {
   const itens = v.itens.map(i => `${fmtQtd(i)} × ${esc(i.nome)} <span style="float:right">${brl(i.subtotal != null ? i.subtotal : i.preco * i.qtd)}</span>`).join('<br>');
   $('vdCorpo').innerHTML = `<div class="ajuda">${new Date(v.data).toLocaleString('pt-BR')}${v.operador ? ' · ' + esc(v.operador) : ''}${v.status !== 'OK' ? ' · <b>ESTORNADA</b>' : ''}</div>
     <div style="margin:6px 0;padding:8px;background:var(--fundo,#fdf6f3);border-radius:8px;">${itens}</div>
-    <div><b>Total: ${brl(v.total)}</b>${v.desconto ? ' <span class="ajuda">(desconto ' + brl(v.desconto) + ')</span>' : ''}</div>
+    <div><b>Total: ${brl(v.total)}</b>${v.desconto ? ' <span class="ajuda">(desconto ' + brl(v.desconto) + ')</span>' : ''}${v.acrescimo ? ' <span class="ajuda">(+ ' + esc((v.avulsos || []).map(a => a.desc + ' ' + brl(a.valor)).join(', ')) + ')</span>' : ''}</div>
     <div>Pagamento: <b>${esc(partesDe(v).length > 1 ? partesDe(v).map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento)}</b>${v.pagamentoAnterior ? ' <span class="ajuda">(era ' + esc(v.pagamentoAnterior) + ')</span>' : ''}</div>
     <div>Cliente: <b>${v.cliente ? esc(v.cliente.nome) : 'não informado'}</b></div>`;
   const b = (ic, txt, fn, cls) => `<button class="acao ${cls || 'secundario'}" style="text-align:left;padding:12px 14px;font-size:16px;" onclick="fecharModal('modalVenda');${fn}('${v.id}')">${ic} ${txt}</button>`;
@@ -5187,8 +5208,9 @@ function pagarCel(forma) { fecharModal('modalPagarCel'); $('formaPagamento').val
 // itens e total para conferir antes de cobrar; quantidade de 5 ou mais fica em destaque (pega toque repetido)
 function textoConferencia(html) {
   const c = comandaCobrando ? { nome: nomesCobranca() } : null;
-  if (!html) return (c ? 'Comanda ' + c.nome + '\n' : '') + carrinho.map(i => `${fmtQtd(i)}× ${i.nome}  ${brl(calcLinha(i).total)}${!i.porPeso && i.qtd >= 5 ? '   ⚠️ confira a quantidade' : ''}`).join('\n') + '\n\nTotal: ' + brl(totalCarrinho());
+  if (!html) return (c ? 'Comanda ' + c.nome + '\n' : '') + carrinho.map(i => `${fmtQtd(i)}× ${i.nome}  ${brl(calcLinha(i).total)}${!i.porPeso && i.qtd >= 5 ? '   ⚠️ confira a quantidade' : ''}`).join('\n') + avulsos.map(a => `\n+ ${a.desc}  ${brl(a.valor)}`).join('') + '\n\nTotal: ' + brl(totalCarrinho());
   return (c ? `<div class="ajuda">🧾 Comanda <b>${esc(c.nome)}</b></div>` : '') + carrinho.map(i => `<div style="display:flex;justify-content:space-between;gap:8px;${!i.porPeso && i.qtd >= 5 ? 'color:var(--vermelho);font-weight:700;' : ''}"><span>${fmtQtd(i)}× ${esc(i.nome)}</span><span>${brl(calcLinha(i).total)}</span></div>`).join('')
+    + avulsos.map(a => `<div style="display:flex;justify-content:space-between;gap:8px;"><span>➕ ${esc(a.desc)}</span><span>${brl(a.valor)}</span></div>`).join('')
     + (carrinho.some(i => !i.porPeso && i.qtd >= 5) ? '<div class="ajuda" style="color:var(--vermelho);">Confira as quantidades em vermelho antes de cobrar.</div>' : '');
 }
 function montarBotoesDinheiro(total) {
@@ -5212,6 +5234,7 @@ function textoRecibo(v) {
   const L = [(db.config.nome || 'Bomboniere').toUpperCase(), new Date(v.data).toLocaleString('pt-BR'), ''];
   v.itens.forEach(i => { const st = i.subtotal != null ? i.subtotal : i.preco * i.qtd; L.push(`${fmtQtd(i)} x ${i.nome} = ${brl(st)}`); });
   if (v.desconto) L.push('Desconto: -' + brl(v.desconto));
+  (v.avulsos || []).forEach(a => L.push(`${a.desc}: ${brl(a.valor)}`));
   L.push('', 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento), ...(v.fidelidade ? ['', v.fidelidade] : []), 'Obrigado pela preferência!');
   return L.join('\n');
 }
@@ -6065,6 +6088,7 @@ function reciboTermico(v) {
   L.push('-'.repeat(32), new Date(v.data).toLocaleString('pt-BR'), '-'.repeat(32));
   v.itens.forEach(i => { const st = i.subtotal != null ? i.subtotal : i.preco * i.qtd; L.push(i.nome.substring(0, 32)); L.push(`  ${fmtQtd(i)} x ${brl(i.preco)} = ${brl(st)}`); });
   if (v.desconto) L.push('Desconto: -' + brl(v.desconto));
+  (v.avulsos || []).forEach(a => L.push(`${a.desc}: ${brl(a.valor)}`));
   L.push('-'.repeat(32), 'TOTAL: ' + brl(v.total), 'Pagamento: ' + (v.pagamentos ? v.pagamentos.map(x => x.forma + ' ' + brl(x.valor)).join(' + ') : v.pagamento));
   if (v.troco) L.push('Troco: ' + brl(v.troco)); if (v.gorjeta) L.push('Gorjeta: ' + brl(v.gorjeta)); if (v.cliente) L.push('Cliente: ' + v.cliente.nome);
   L.push('-'.repeat(32), 'Comprovante nao fiscal', 'Obrigado pela preferencia!'); return L.join('\n');
@@ -6383,6 +6407,7 @@ async function desenharRecibo(v, H) {
   });
   traco(COR.rosa); d.setLineWidth(0.4); d.line(M, y - 2, W - M, y - 2); y += 3;
   if (v.desconto) { cor(COR.marrom); d.setFont('helvetica', 'normal'); d.setFontSize(8.5); d.text('Desconto', M, y); d.text('- ' + pdfBRL(v.desconto), W - M, y, { align: 'right' }); y += 6; }
+  (v.avulsos || []).forEach(a => { cor(COR.marrom); d.setFont('helvetica', 'normal'); d.setFontSize(8.5); d.text(String(a.desc).substring(0, 40), M, y); d.text(pdfBRL(a.valor), W - M, y, { align: 'right' }); y += 6; });
   // total
   fill(COR.rosaClaro); d.roundedRect(M - 2, y - 5, W - 2 * M + 4, 12, 1.5, 1.5, 'F'); traco(COR.dourado); d.setLineWidth(0.3); d.roundedRect(M - 2, y - 5, W - 2 * M + 4, 12, 1.5, 1.5, 'S');
   cor(COR.marrom); d.setFont('times', 'bold'); d.setFontSize(12); d.text('TOTAL', M + 1, y + 2.5); d.setFontSize(14); d.text(pdfBRL(v.total), W - M - 1, y + 2.8, { align: 'right' }); y += 14;
