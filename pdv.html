@@ -3787,13 +3787,32 @@ function promoAtiva(p) { return promoFixa(p) || !!horarioDe(p); }
 function precoUnit(p) { const h = horarioDe(p), f = promoFixa(p) ? Number(p.promoPreco) : Number(p.preco); return h && h.preco < f ? h.preco : f; }
 function rotuloPromo(p) { const h = horarioDe(p); return h && h.preco === precoUnit(p) ? h.h.nome : 'promoção'; }
 // "leve N por R$ X" só vale (e só aparece) quando sai mais barato que N avulsos; um preço mudado depois deixava a promoção mais cara
-function temLeve(p) { return !!p && Number(p.leveQtd) > 1 && Number(p.levePreco) > 0 && Number(p.levePreco) < Number(p.leveQtd) * Number(p.preco) - 0.001; }
+function leveSimples(p) { return !!p && Number(p.leveQtd) > 1 && Number(p.levePreco) > 0 && Number(p.levePreco) < Number(p.leveQtd) * Number(p.preco) - 0.001; }
+// faixas de preço por quantidade (ex.: 2 por R$ 22 e 3 por R$ 30): ficam em _PDV_DADOS, chave "faixas" = { idProduto: [[2,22],[3,30]] }
+// quando o produto tem faixas, elas valem no lugar do "leve" da planilha; só entra faixa mais barata que os avulsos
+function faixasDe(p) {
+  if (!p) return [];
+  const f = db.extras && db.extras.faixas && db.extras.faixas[p.id], pu = Number(p.preco);
+  if (Array.isArray(f) && f.length) {
+    return f.map(x => [Math.round(Number(x[0])), r2(x[1])]).filter(x => x[0] > 1 && x[1] > 0 && x[1] < x[0] * pu - 0.001).sort((a, b) => a[0] - b[0]);
+  }
+  return leveSimples(p) ? [[Number(p.leveQtd), r2(p.levePreco)]] : [];
+}
+function temLeve(p) { return faixasDe(p).length > 0; }
+// menor total para q unidades combinando as faixas e o avulso
+function totalFaixas(fx, pu, q) {
+  const best = [0];
+  for (let n = 1; n <= q; n++) { let b = best[n - 1] + pu; fx.forEach(([k, v]) => { if (n >= k && best[n - k] + v < b) b = best[n - k] + v; }); best[n] = b; }
+  return r2(best[q]);
+}
+function textoFaixas(p) { return faixasDe(p).map(([k, v]) => `${k} por ${brl(v)}`).join(' · '); }
 function calcLinhaBase(p, i, qtd) {
   if (!(qtd > 0)) return { total: 0, regra: '' };
   let total = r2(precoUnit(p) * qtd), regra = promoAtiva(p) ? rotuloPromo(p) : '';
-  if (temLeve(p) && qtd >= Number(p.leveQtd)) {
-    const n = Number(p.leveQtd), t = r2(Math.floor(qtd / n) * Number(p.levePreco) + (qtd % n) * Number(p.preco));
-    if (t < total) { total = t; regra = `${n} por ${brl(p.levePreco)}`; }
+  const fx = faixasDe(p);
+  if (fx.length && qtd >= fx[0][0]) {
+    const t = totalFaixas(fx, Number(p.preco), qtd);
+    if (t < total) { total = t; regra = textoFaixas(p); }
   }
   return { total, regra };
 }
@@ -3818,18 +3837,18 @@ function calcCarrinho() {
     carrinho.forEach(i => { const p = db.produtos.find(x => x.id === i.id), q = rest[i.id]; if (!p || !(q > 0) || !podeMisturar(p)) return; (grupos[chaveMix(p)] = grupos[chaveMix(p)] || []).push({ i, p, q }); });
     Object.keys(grupos).forEach(k => {
       const g = grupos[k]; if (g.length < 2) return;
-      const p0 = g[0].p, n = Number(p0.leveQtd), tot = g.reduce((s, x) => s + x.q, 0); if (tot < n) return;
+      const p0 = g[0].p, fx = faixasDe(p0), tot = g.reduce((s, x) => s + x.q, 0); if (tot < fx[0][0]) return;
       const separado = g.reduce((s, x) => s + calcLinhaBase(x.p, x.i, x.q).total, 0);
-      const junto = r2(Math.floor(tot / n) * Number(p0.levePreco) + (tot % n) * Number(p0.preco));
+      const junto = totalFaixas(fx, Number(p0.preco), tot);
       if (!(junto < separado - 0.001)) return;   // só aplica quando fica mais barato para o cliente
       let acum = 0;
-      g.forEach((x, idx) => { const parte = idx === g.length - 1 ? r2(junto - acum) : r2(junto * x.q / tot); acum = r2(acum + parte); mix[x.i.id] = { total: parte, regra: `${n} por ${brl(p0.levePreco)} (misturando sabores)` }; });
+      g.forEach((x, idx) => { const parte = idx === g.length - 1 ? r2(junto - acum) : r2(junto * x.q / tot); acum = r2(acum + parte); mix[x.i.id] = { total: parte, regra: `${textoFaixas(p0)} (misturando sabores)` }; });
     });
   }
   return { rest, share, nomes, mix };
 }
 function podeMisturar(p) { return !!p && !p.porPeso && temLeve(p) && !promoFixa(p) && !horarioDe(p); }
-function chaveMix(p) { return [r2(p.preco), Number(p.leveQtd), r2(p.levePreco)].join('|'); }
+function chaveMix(p) { return r2(p.preco) + '|' + JSON.stringify(faixasDe(p)); }
 function irmaosMix(p) { return regras().misturarLeve !== false && podeMisturar(p) ? produtosAtivos().filter(x => x.id !== p.id && podeMisturar(x) && chaveMix(x) === chaveMix(p)).length : 0; }
 // total de uma linha do carrinho e o que foi aplicado
 function calcLinha(i) {
@@ -3838,7 +3857,7 @@ function calcLinha(i) {
   const total = r2((m ? m.total : b.total) + (cc.share[i.id] || 0));
   return { total, regra: cc.nomes[i.id] ? 'combo ' + cc.nomes[i.id] : (m ? m.regra : b.regra), economia: r2(cheio - total) };
 }
-function textoLeve(p) { return temLeve(p) ? `${p.leveQtd} por ${brl(p.levePreco)}` + (irmaosMix(p) ? ' · misture sabores' : '') : ''; }
+function textoLeve(p) { return temLeve(p) ? textoFaixas(p) + (irmaosMix(p) ? ' · misture sabores' : '') : ''; }
 let descontoVenda = 0;   // desconto no total, dado pelo gerente
 function subtotalCarrinho() { return r2(carrinho.reduce((s, i) => s + calcLinha(i).total, 0)); }
 // valor avulso: soma no total sem ser produto e sem mexer no estoque (ex: caixa de acrílico de uma cesta montada na hora)
@@ -3876,7 +3895,7 @@ function renderCarrinho() {
   if (premioUsado > subtotalCarrinho() - descontoVenda) premioUsado = r2(Math.max(subtotalCarrinho() - descontoVenda, 0));
   $('tabelaCarrinho').querySelector('tbody').innerHTML = carrinho.map(i => {
     const L = calcLinha(i), p = db.produtos.find(x => x.id === i.id);
-    const dica = !L.regra && temLeve(p) ? `<div class="ajuda" style="font-size:11px;">Leve ${p.leveQtd} por ${brl(p.levePreco)}${irmaosMix(p) ? ' · vale misturando sabores' : ''}</div>` : '';
+    const dica = !L.regra && temLeve(p) ? `<div class="ajuda" style="font-size:11px;">Leve ${textoFaixas(p)}${irmaosMix(p) ? ' · vale misturando sabores' : ''}</div>` : '';
     return `
     <tr><td>${esc(i.nome)}${L.regra ? `<span class="tag-promo">${esc(L.regra)}</span>` : ''}${dica}</td>
     <td><button class="acao secundario" style="padding:2px 9px;" onclick="alterarQtd('${i.id}',-1)">−</button> ${fmtQtd(i)}
@@ -6037,7 +6056,7 @@ function areaImpressao(html) {
   window.addEventListener('afterprint', fim);
   setTimeout(() => { window.print(); setTimeout(fim, 60000); }, 80);
 }
-function ofertaDe(p) { return temLeve(p) ? `Leve ${p.leveQtd} por ${brl(p.levePreco)}` : ''; }
+function ofertaDe(p) { return temLeve(p) ? `Leve ${textoFaixas(p)}` : ''; }
 function produtosParaImprimir() {
   const modo = $('etQuais').value, f = cfNorm($('filtroProdutos').value);
   return produtosAtivos().filter(p => modo === 'promo' ? (promoFixa(p) || temLeve(p)) : modo === 'filtro' ? (!f || cfNorm(p.nome).includes(f) || cfNorm(p.categoria).includes(f) || String(p.codigo).includes(f)) : true).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -6046,7 +6065,7 @@ function htmlEtiquetas(l) {
   return '<div class="etqs">' + l.map(p => `<div class="etq"><div class="etq-n">${esc(p.nome)}</div>${promoFixa(p) ? `<div class="etq-de">de ${brl(p.preco)}</div>` : ''}<div class="etq-p">${brl(precoUnitFixo(p))}${p.porPeso ? '<small>/kg</small>' : ''}</div>${ofertaDe(p) ? `<div class="etq-o">${esc(ofertaDe(p))}</div>` : ''}</div>`).join('') + '</div>';
 }
 function htmlCartazes(l) {
-  return l.map(p => `<div class="cartaz"><div class="cz-t">${promoFixa(p) || temLeve(p) ? 'OFERTA' : 'APROVEITE'}</div><div class="cz-n">${esc(p.nome)}</div>${promoFixa(p) ? `<div class="cz-de">de ${brl(p.preco)} por</div>` : ''}<div class="cz-p">${temLeve(p) && !promoFixa(p) ? `${p.leveQtd} por ${brl(p.levePreco)}` : brl(precoUnitFixo(p))}</div>${temLeve(p) && promoFixa(p) ? `<div class="cz-o">ou ${esc(ofertaDe(p))}</div>` : ''}${promoFixa(p) && p.promoAte ? `<div class="cz-v">válido até ${p.promoAte.split('-').reverse().join('/')} ou enquanto durar o estoque</div>` : ''}<div class="cz-l">${esc(db.config.nome || '')}</div></div>`).join('');
+  return l.map(p => `<div class="cartaz"><div class="cz-t">${promoFixa(p) || temLeve(p) ? 'OFERTA' : 'APROVEITE'}</div><div class="cz-n">${esc(p.nome)}</div>${promoFixa(p) ? `<div class="cz-de">de ${brl(p.preco)} por</div>` : ''}<div class="cz-p">${temLeve(p) && !promoFixa(p) ? textoFaixas(p) : brl(precoUnitFixo(p))}</div>${temLeve(p) && promoFixa(p) ? `<div class="cz-o">ou ${esc(ofertaDe(p))}</div>` : ''}${promoFixa(p) && p.promoAte ? `<div class="cz-v">válido até ${p.promoAte.split('-').reverse().join('/')} ou enquanto durar o estoque</div>` : ''}<div class="cz-l">${esc(db.config.nome || '')}</div></div>`).join('');
 }
 function precoUnitFixo(p) { return promoFixa(p) ? Number(p.promoPreco) : Number(p.preco); }   // etiqueta impressa não usa promoção de horário
 function imprimirEtiquetas(cartaz) {
